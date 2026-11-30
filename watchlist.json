@@ -1,15 +1,5 @@
 [
     {
-        "symbol": "ANGELONE",
-        "tv_symbol": "NSE:ANGELONE",
-        "yf_symbol": "ANGELONE.NS",
-        "target": 389.6,
-        "current_price": 376.0,
-        "distance_pct": 3.49,
-        "lh_date": "09-Jan-2024",
-        "item_type": "STOCK"
-    },
-    {
         "symbol": "CNX500",
         "tv_symbol": "NSE:CNX500",
         "yf_symbol": null,
