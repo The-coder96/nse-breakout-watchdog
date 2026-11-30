@@ -3,8 +3,8 @@
         "symbol": "CNX500",
         "item_type": "SECTOR",
         "first_alert_date": "2026-11-19",
-        "last_seen_date": "2026-11-27",
-        "days_in_zone": 7,
+        "last_seen_date": "2026-11-30",
+        "days_in_zone": 8,
         "active": true,
         "reentered_today": false,
         "ath_target": 24573.4
@@ -23,10 +23,10 @@
         "symbol": "CNXCONSUMPTION",
         "item_type": "SECTOR",
         "first_alert_date": "2026-11-25",
-        "last_seen_date": "2026-11-25",
+        "last_seen_date": "2026-11-30",
         "days_in_zone": 1,
-        "active": false,
-        "reentered_today": false,
+        "active": true,
+        "reentered_today": true,
         "ath_target": 13057.6
     }
 }
