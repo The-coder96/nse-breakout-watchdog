@@ -1,5 +1,5 @@
 """
-LIVE INTRADAY BREAKOUT WATCHDOG (STOCKS & SECTORS)
+LIVE INTRADAY BREAKOUT WATCHDOG (STOCKS & SECTORS) + JOURNAL LOGGER
 ==================================================================================
 Reads watchlist.json and checks live prices.
 If a Stock OR Sector crosses its multi-year ATH:
@@ -8,6 +8,7 @@ If a Stock OR Sector crosses its multi-year ATH:
 3. Captures a crisp native TradingView 1W chart snapshot (Ctrl+Alt+S -> Camera -> Clean DOM fallback).
 4. Sends the alert + attached PNG chart + clean embed-free link to the routed Discord webhook.
 5. Clears triggered symbols from both watchlist.json and alert_history.json.
+6. Logs confirmed live breakouts to journal.json and syncs them to Google Sheets.
 """
 
 import os
@@ -36,10 +37,14 @@ IST = timezone(timedelta(hours=5, minutes=30), name="Asia/Kolkata")
 PROJECT_NAME = "NSE Breakout Watchdog"
 
 # ==============================================================================
-# HOLIDAY INTERCEPTOR SETTINGS (EASY TOGGLES)
+# HOLIDAY INTERCEPTOR & JOURNAL SETTINGS (EASY TOGGLES)
 # ==============================================================================
 ENABLE_HOLIDAY_INTERCEPTOR = True  # True: exit silently on weekends & NSE/BSE holidays | False: bypass for manual testing
 EXTRA_NSE_HOLIDAYS = set()         # Optional ad-hoc closures in "YYYY-MM-DD" format, e.g. {"2026-01-15"}
+
+ENABLE_JOURNAL_ENGINE = True       # True: log confirmed breakouts to journal.json + Google Sheets
+STOCK_INITIAL_SL_PCT = 8.0         # Must match test.py
+SECTOR_INITIAL_SL_PCT = 4.0        # Must match test.py
 
 # ==============================================================================
 # SECURE DISCORD WEBHOOK & AUTH CONFIGURATION
@@ -47,10 +52,12 @@ EXTRA_NSE_HOLIDAYS = set()         # Optional ad-hoc closures in "YYYY-MM-DD" fo
 DISCORD_STOCK_WEBHOOK = os.environ.get("DISCORD_WEBHOOK")
 DISCORD_SECTOR_WEBHOOK = os.environ.get("DISCORD_SECTOR_WEBHOOK")
 DISCORD_BUG_WEBHOOK = os.environ.get("DISCORD_BUG_WEBHOOK")
+GSHEET_WEBHOOK_URL = os.environ.get("GSHEET_WEBHOOK_URL", "").strip()
 TV_USERNAME = os.environ.get("TV_USERNAME")
 TV_PASSWORD = os.environ.get("TV_PASSWORD")
 WATCHLIST_FILE = "watchlist.json"
 ALERT_HISTORY_FILE = "alert_history.json"
+JOURNAL_FILE = "journal.json"
 
 # ==============================================================================
 # 🚨 DISCORD UNIVERSAL ERROR REPORTER
@@ -137,6 +144,191 @@ def clear_from_alert_history(tv_symbols):
     except Exception as e:
         print(f"[-] Failed to update {ALERT_HISTORY_FILE}: {e}")
         send_error_to_discord(traceback.format_exc(), context="Updating alert_history.json")
+
+# ==============================================================================
+# 📒 BREAKOUT PERFORMANCE JOURNAL LOGGER & GOOGLE SHEETS SYNC
+# ==============================================================================
+def empty_journal():
+    return {
+        "meta": {
+            "last_updated": None,
+            "last_scorecard_month": None
+        },
+        "monthly_funnel": {},
+        "trades": [],
+        "monthly_scorecards": []
+    }
+
+def load_journal():
+    if not os.path.exists(JOURNAL_FILE):
+        return empty_journal()
+    try:
+        with open(JOURNAL_FILE, "r") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            return empty_journal()
+        data.setdefault("meta", {"last_updated": None, "last_scorecard_month": None})
+        data.setdefault("monthly_funnel", {})
+        data.setdefault("trades", [])
+        data.setdefault("monthly_scorecards", [])
+        return data
+    except Exception as e:
+        print(f"[-] Failed to read {JOURNAL_FILE}: {e}")
+        send_error_to_discord(traceback.format_exc(), context="Watchdog Reading journal.json")
+        return empty_journal()
+
+def save_journal(journal):
+    try:
+        with open(JOURNAL_FILE, "w") as f:
+            json.dump(journal, f, indent=4)
+        print(f"[+] Saved {len(journal.get('trades', []))} breakout trade(s) to {JOURNAL_FILE}.")
+    except Exception as e:
+        print(f"[-] Failed to write {JOURNAL_FILE}: {e}")
+        send_error_to_discord(traceback.format_exc(), context="Watchdog Saving journal.json")
+
+def ensure_funnel_month(journal, month_key):
+    funnel = journal.setdefault("monthly_funnel", {})
+    if month_key not in funnel or not isinstance(funnel[month_key], dict):
+        funnel[month_key] = {
+            "stock_squeezes": [],
+            "sector_squeezes": [],
+            "stock_breakouts": [],
+            "sector_breakouts": []
+        }
+    else:
+        for k in ["stock_squeezes", "sector_squeezes", "stock_breakouts", "sector_breakouts"]:
+            funnel[month_key].setdefault(k, [])
+    return funnel[month_key]
+
+def sync_journal_to_gsheet(journal):
+    if not GSHEET_WEBHOOK_URL:
+        print("[*] GSHEET_WEBHOOK_URL not configured. Skipping Google Sheets sync.")
+        return
+
+    payload = {
+        "action": "sync_all",
+        "trades": journal.get("trades", []),
+        "monthly_scorecards": journal.get("monthly_scorecards", [])
+    }
+
+    try:
+        res = requests.post(GSHEET_WEBHOOK_URL, json=payload, timeout=25)
+        if res.status_code in [200, 201, 204]:
+            print(f"[+] Synced {len(payload['trades'])} trade(s) to Google Sheets.")
+        else:
+            send_error_to_discord(
+                f"Google Sheets webhook returned {res.status_code}: {res.text[:500]}",
+                context="Watchdog Google Sheets Sync"
+            )
+    except Exception as e:
+        print(f"[-] Watchdog Google Sheets sync failed: {e}")
+        send_error_to_discord(traceback.format_exc(), context="Watchdog Google Sheets Sync")
+
+def log_breakouts_to_journal(triggered_items):
+    if not triggered_items:
+        return
+
+    ist_now = datetime.now(tz=IST)
+    today_str = ist_now.strftime("%Y-%m-%d")
+    time_str = ist_now.strftime("%H:%M")
+    month_key = ist_now.strftime("%Y-%m")
+
+    journal = load_journal()
+    trades = journal["trades"]
+    bucket = ensure_funnel_month(journal, month_key)
+    added = 0
+
+    for item, live_price in triggered_items:
+        symbol = item.get("symbol", "Unknown")
+        tv_symbol = item.get("tv_symbol", "")
+        item_type = item.get("item_type", "STOCK")
+        target = round(float(item.get("target", 0) or 0), 2)
+        entry_price = round(float(live_price), 2)
+
+        # Record in monthly funnel (also add to squeezes if carried over from prior month)
+        if tv_symbol:
+            bo_key = "stock_breakouts" if item_type == "STOCK" else "sector_breakouts"
+            sq_key = "stock_squeezes" if item_type == "STOCK" else "sector_squeezes"
+            if tv_symbol not in bucket[bo_key]:
+                bucket[bo_key].append(tv_symbol)
+            if tv_symbol not in bucket[sq_key]:
+                bucket[sq_key].append(tv_symbol)
+
+        # Prevent duplicate entry if manually re-triggered on the same day
+        already_logged = any(
+            t.get("tv_symbol") == tv_symbol and t.get("breakout_date") == today_str
+            for t in trades
+        )
+        if already_logged:
+            continue
+
+        sl_pct = SECTOR_INITIAL_SL_PCT if item_type == "SECTOR" else STOCK_INITIAL_SL_PCT
+        initial_stop = round(entry_price * (1.0 - sl_pct / 100.0), 2)
+        formatted_symbol = tv_symbol.replace(":", "%3A")
+        tv_link = f"https://www.tradingview.com/chart/?symbol={formatted_symbol}&interval=1W" if tv_symbol else ""
+
+        is_stock = (item_type == "STOCK")
+        rev_cr = round(float(item.get("total_revenue", 0) or 0) / 10000000.0, 2) if is_stock else None
+        ni_cr = round(float(item.get("net_income", 0) or 0) / 10000000.0, 2) if is_stock else None
+        ebitda_cr = round(float(item.get("ebitda", 0) or 0) / 10000000.0, 2) if is_stock else None
+        eps_val = round(float(item.get("eps", 0) or 0), 2) if is_stock else None
+
+        trade_entry = {
+            "trade_id": f"BO-{ist_now.strftime('%Y%m%d')}-{symbol}",
+            "breakout_date": today_str,
+            "breakout_time_ist": time_str,
+            "symbol": symbol,
+            "tv_symbol": tv_symbol,
+            "yf_symbol": item.get("yf_symbol") if is_stock else None,
+            "item_type": item_type,
+            "breakout_price": target,
+            "trigger_price": entry_price,
+            "lh_date": item.get("lh_date", ""),
+            "age_years": round(float(item.get("age_years", 0) or 0), 2),
+            "total_revenue_cr": rev_cr,
+            "net_income_cr": ni_cr,
+            "ebitda_cr": ebitda_cr,
+            "eps": eps_val,
+            "current_price": entry_price,
+            "current_pct": 0.0,
+            "ret_1w_pct": None,
+            "ret_1m_pct": None,
+            "ret_3m_pct": None,
+            "ret_6m_pct": None,
+            "peak_price": entry_price,
+            "trough_price": entry_price,
+            "mfe_pct": 0.0,
+            "mfe_date": today_str,
+            "mae_pct": 0.0,
+            "mae_date": today_str,
+            "post_exit_high_price": entry_price,
+            "true_6m_peak_pct": 0.0,
+            "true_6m_peak_date": today_str,
+            "initial_stop_pct": sl_pct,
+            "initial_stop": initial_stop,
+            "active_stop": initial_stop,
+            "breakeven_armed": False,
+            "hit_2r": False,
+            "status": "OPEN",
+            "exit_date": None,
+            "exit_price": None,
+            "exit_reason": None,
+            "realized_pct": None,
+            "r_multiple": None,
+            "days_held": 0,
+            "sessions_tracked": 0,
+            "last_bar_date": "",
+            "tracking_complete": False,
+            "tv_link": tv_link
+        }
+        trades.append(trade_entry)
+        added += 1
+
+    if added > 0:
+        journal["meta"]["last_updated"] = today_str
+        save_journal(journal)
+        sync_journal_to_gsheet(journal)
+        print(f"[+] Logged {added} confirmed live breakout(s) to {JOURNAL_FILE}.")
 
 # ==============================================================================
 # PLAYWRIGHT VISUAL ENGINE (MATCHES test.py)
@@ -431,6 +623,9 @@ def main():
             browser.close()
 
         clear_from_alert_history([item.get("tv_symbol") for item, _ in triggered_items if item.get("tv_symbol")])
+
+        if ENABLE_JOURNAL_ENGINE:
+            log_breakouts_to_journal(triggered_items)
 
     # Overwrite watchlist, dropping only the items that triggered an alert
     try:
