@@ -15,7 +15,8 @@ UNIFIED BREAKOUT SCANNER (STOCKS & SECTORS) + HYBRID DISCORD ALERTS + JOURNAL EN
   - Tracks monthly Squeeze-to-Breakout conversion ratio.
   - Syncs journal + scorecards to Google Sheets (via GSHEET_WEBHOOK_URL).
   - Posts separate Monthly Strategy Scorecards to existing Stock & Sector Discord
-    webhooks on the last calendar day of every month (even on weekends/holidays).
+    webhooks on the last calendar day of every month (even on weekends/holidays),
+    or standalone via GitHub Actions dropdown (RUN_MODE).
 5. Holiday Shield: Silent exit on weekends & Indian market holidays (XBOM calendar),
    except posting the Month-End Scorecards when month-end falls on a closed day.
 6. Optimization: Playwright launches ONCE only when Day 1 or Friday Near-ATH charts exist.
@@ -92,6 +93,7 @@ DISCORD_BUG_WEBHOOK = os.environ.get("DISCORD_BUG_WEBHOOK")
 GSHEET_WEBHOOK_URL = os.environ.get("GSHEET_WEBHOOK_URL", "").strip()
 TV_USERNAME = os.environ.get("TV_USERNAME")
 TV_PASSWORD = os.environ.get("TV_PASSWORD")
+RUN_MODE = os.environ.get("RUN_MODE", "Normal Evening Scan").strip()
 
 # ==============================================================================
 # 🚨 DISCORD UNIVERSAL ERROR REPORTER
@@ -512,16 +514,18 @@ def format_segment_lines(title_label, stats):
         ""
     ]
 
-def maybe_generate_and_post_monthly_scorecard(journal, today_date):
-    if not ENABLE_MONTHLY_SCORECARD or not is_last_day_of_month(today_date):
+def maybe_generate_and_post_monthly_scorecard(journal, target_date, force=False):
+    if not ENABLE_MONTHLY_SCORECARD:
+        return False
+    if not force and not is_last_day_of_month(target_date):
         return False
 
-    month_key = today_date.strftime("%Y-%m")
-    if journal.get("meta", {}).get("last_scorecard_month") == month_key:
+    month_key = target_date.strftime("%Y-%m")
+    if not force and journal.get("meta", {}).get("last_scorecard_month") == month_key:
         print(f"[*] Monthly Scorecard for {month_key} already sent. Skipping duplicate.")
         return False
 
-    month_label = today_date.strftime("%B %Y")
+    month_label = target_date.strftime("%B %Y")
     funnel_bucket = ensure_funnel_month(journal, month_key)
     trades = journal.get("trades", [])
 
@@ -530,7 +534,7 @@ def maybe_generate_and_post_monthly_scorecard(journal, today_date):
 
     scorecard_record = {
         "month": month_key,
-        "generated_date": today_date.strftime("%Y-%m-%d"),
+        "generated_date": datetime.now(tz=IST).strftime("%Y-%m-%d"),
         "stock_squeezes": stock_stats["month_squeezes"],
         "stock_breakouts": stock_stats["month_breakouts"],
         "stock_conversion_pct": stock_stats["conversion_pct"],
@@ -561,8 +565,12 @@ def maybe_generate_and_post_monthly_scorecard(journal, today_date):
 
     scorecards = [s for s in journal.get("monthly_scorecards", []) if s.get("month") != month_key]
     scorecards.append(scorecard_record)
+    scorecards.sort(key=lambda s: s.get("month", ""))
     journal["monthly_scorecards"] = scorecards
-    journal["meta"]["last_scorecard_month"] = month_key
+
+    # Only lock automatic dedupe on genuine scheduled month-end runs
+    if not force:
+        journal["meta"]["last_scorecard_month"] = month_key
 
     # 1. Stocks Monthly Scorecard -> existing DISCORD_WEBHOOK channel
     stock_lines = [
@@ -623,6 +631,24 @@ def run_month_end_scorecard_only(today_date):
         return
     journal = load_journal()
     posted = maybe_generate_and_post_monthly_scorecard(journal, today_date)
+    if posted:
+        journal["meta"]["last_updated"] = today_date.strftime("%Y-%m-%d")
+        save_journal(journal)
+        sync_journal_to_gsheet(journal)
+
+def run_manual_scorecard_mode(mode_name, today_date):
+    if not ENABLE_JOURNAL_ENGINE or not ENABLE_MONTHLY_SCORECARD:
+        print("[-] Journal or Monthly Scorecard is disabled.")
+        return
+
+    if mode_name == "Monthly Scorecard Only (Previous Month)":
+        target_date = today_date.replace(day=1) - timedelta(days=1)
+    else:
+        target_date = today_date
+
+    print(f"[*] Running standalone Monthly Scorecard for {target_date.strftime('%B %Y')}...")
+    journal = load_journal()
+    posted = maybe_generate_and_post_monthly_scorecard(journal, target_date, force=True)
     if posted:
         journal["meta"]["last_updated"] = today_date.strftime("%Y-%m-%d")
         save_journal(journal)
@@ -1373,6 +1399,13 @@ if __name__ == "__main__":
         ist_now = datetime.now(tz=IST)
         today_date = ist_now.date()
         today_str = today_date.strftime("%Y-%m-%d")
+
+        if RUN_MODE in [
+            "Monthly Scorecard Only (Previous Month)",
+            "Monthly Scorecard Only (Current Month)"
+        ]:
+            run_manual_scorecard_mode(RUN_MODE, today_date)
+            sys.exit(0)
 
         if ENABLE_HOLIDAY_INTERCEPTOR:
             status = get_indian_market_status(today_str)
