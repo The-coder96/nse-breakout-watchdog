@@ -14,10 +14,10 @@ UNIFIED BREAKOUT SCANNER (STOCKS & SECTORS) + HYBRID DISCORD ALERTS + JOURNAL EN
     engine + 6-month / 120-session post-exit peak & horizon observer).
   - Tracks monthly Squeeze-to-Breakout conversion ratio.
   - Syncs journal + scorecards to Google Sheets (via GSHEET_WEBHOOK_URL).
-  - Posts Monthly Strategy Scorecard to Discord on the last calendar day of every month
-    (even if month-end falls on a weekend or Indian market holiday).
+  - Posts separate Monthly Strategy Scorecards to existing Stock & Sector Discord
+    webhooks on the last calendar day of every month (even on weekends/holidays).
 5. Holiday Shield: Silent exit on weekends & Indian market holidays (XBOM calendar),
-   except posting the Month-End Scorecard when month-end falls on a closed day.
+   except posting the Month-End Scorecards when month-end falls on a closed day.
 6. Optimization: Playwright launches ONCE only when Day 1 or Friday Near-ATH charts exist.
 7. Error Shield: Universal Bug Reporter routed to DISCORD_BUG_WEBHOOK.
 8. Execution: Silent exit on 0-candidate days (no Discord spam).
@@ -88,7 +88,6 @@ POST_EXIT_OBSERVE_SESSIONS = 120      # Continue tracking peak & horizon returns
 # ==============================================================================
 DISCORD_STOCK_WEBHOOK = os.environ.get("DISCORD_WEBHOOK")
 DISCORD_SECTOR_WEBHOOK = os.environ.get("DISCORD_SECTOR_WEBHOOK")
-DISCORD_JOURNAL_WEBHOOK = os.environ.get("DISCORD_JOURNAL_WEBHOOK") or DISCORD_STOCK_WEBHOOK
 DISCORD_BUG_WEBHOOK = os.environ.get("DISCORD_BUG_WEBHOOK")
 GSHEET_WEBHOOK_URL = os.environ.get("GSHEET_WEBHOOK_URL", "").strip()
 TV_USERNAME = os.environ.get("TV_USERNAME")
@@ -565,19 +564,33 @@ def maybe_generate_and_post_monthly_scorecard(journal, today_date):
     journal["monthly_scorecards"] = scorecards
     journal["meta"]["last_scorecard_month"] = month_key
 
-    lines = [
-        f"🏆 **MONTHLY BREAKOUT STRATEGY SCORECARD — {month_label}**",
-        f"*Rules: Stocks -{STOCK_INITIAL_SL_PCT:g}% SL / +{STOCK_BE_TRIGGER_PCT:g}% BE / {STOCK_TRAIL_PCT:g}% Trail | Sectors -{SECTOR_INITIAL_SL_PCT:g}% SL / +{SECTOR_BE_TRIGGER_PCT:g}% BE / {SECTOR_TRAIL_PCT:g}% Trail (Daily Close)*",
+    # 1. Stocks Monthly Scorecard -> existing DISCORD_WEBHOOK channel
+    stock_lines = [
+        f"🏆 **MONTHLY STOCK BREAKOUT SCORECARD — {month_label}**",
+        f"*Rules: -{STOCK_INITIAL_SL_PCT:g}% Initial SL (Daily Close) | +{STOCK_BE_TRIGGER_PCT:g}% BE | {STOCK_TRAIL_PCT:g}% Peak Trail*",
         ""
     ]
-    lines.extend(format_segment_lines("📈 STOCKS (2Y+ Multi-Year Breakouts)", stock_stats))
-    lines.extend(format_segment_lines("🧭 SECTORS (1–10Y Multi-Year Breakouts)", sector_stats))
+    stock_lines.extend(format_segment_lines("📈 STOCKS (2Y+ Multi-Year Breakouts)", stock_stats))
 
-    if DISCORD_JOURNAL_WEBHOOK:
-        post_chunked_text(DISCORD_JOURNAL_WEBHOOK, lines, f"Monthly Scorecard ({month_key})")
-        print(f"[+] Sent Monthly Breakout Strategy Scorecard for {month_label}.")
+    if DISCORD_STOCK_WEBHOOK:
+        post_chunked_text(DISCORD_STOCK_WEBHOOK, stock_lines, f"Monthly Stock Scorecard ({month_key})")
+        print(f"[+] Sent Monthly Stock Breakout Scorecard for {month_label}.")
     else:
-        print("[-] No Discord webhook configured for Monthly Scorecard.")
+        print("[-] DISCORD_WEBHOOK not configured for Monthly Stock Scorecard.")
+
+    # 2. Sectors Monthly Scorecard -> existing DISCORD_SECTOR_WEBHOOK channel
+    sector_lines = [
+        f"🏆 **MONTHLY SECTOR BREAKOUT SCORECARD — {month_label}**",
+        f"*Rules: -{SECTOR_INITIAL_SL_PCT:g}% Initial SL (Daily Close) | +{SECTOR_BE_TRIGGER_PCT:g}% BE | {SECTOR_TRAIL_PCT:g}% Peak Trail*",
+        ""
+    ]
+    sector_lines.extend(format_segment_lines("🧭 SECTORS (1–10Y Multi-Year Breakouts)", sector_stats))
+
+    if DISCORD_SECTOR_WEBHOOK:
+        post_chunked_text(DISCORD_SECTOR_WEBHOOK, sector_lines, f"Monthly Sector Scorecard ({month_key})")
+        print(f"[+] Sent Monthly Sector Breakout Scorecard for {month_label}.")
+    else:
+        print("[-] DISCORD_SECTOR_WEBHOOK not configured for Monthly Sector Scorecard.")
 
     return True
 
@@ -1344,7 +1357,7 @@ def run_scan():
     save_watchlist(all_qualified)
     save_alert_history(history)
 
-    # 5. Breakout Journal Engine: funnel tracking, daily EOD updates, Month-End Scorecard & Google Sheets sync
+    # 5. Breakout Journal Engine: funnel tracking, daily EOD updates, Month-End Scorecards & Google Sheets sync
     if ENABLE_JOURNAL_ENGINE:
         print("\n[Pass 3] Updating Breakout Performance Journal...")
         journal = load_journal()
@@ -1367,7 +1380,7 @@ if __name__ == "__main__":
             if status["is_weekend"] or not status["is_open"]:
                 reason = "a weekend" if status["is_weekend"] else f"an Indian market holiday ({status['reason']})"
                 if is_last_day_of_month(today_date):
-                    print(f"Today ({today_str}) is {reason} AND month-end. Sending Monthly Scorecard before exiting.")
+                    print(f"Today ({today_str}) is {reason} AND month-end. Sending Monthly Scorecards before exiting.")
                     run_month_end_scorecard_only(today_date)
                 else:
                     print(f"Today ({today_str}) is {reason}. Exiting silently.")
