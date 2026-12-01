@@ -1,0 +1,47 @@
+{
+    "meta": {
+        "last_updated": "2026-12-01",
+        "last_scorecard_month": null
+    },
+    "monthly_funnel": {
+        "2026-11": {
+            "stock_squeezes": [],
+            "sector_squeezes": [],
+            "stock_breakouts": [],
+            "sector_breakouts": []
+        }
+    },
+    "trades": [],
+    "monthly_scorecards": [
+        {
+            "month": "2026-11",
+            "generated_date": "2026-12-01",
+            "stock_squeezes": 0,
+            "stock_breakouts": 0,
+            "stock_conversion_pct": null,
+            "stock_open": 0,
+            "stock_wins": 0,
+            "stock_losses": 0,
+            "stock_breakevens": 0,
+            "stock_win_rate_pct": null,
+            "stock_avg_win_pct": null,
+            "stock_avg_loss_pct": null,
+            "stock_profit_factor": null,
+            "stock_avg_mfe_pct": null,
+            "stock_avg_mae_pct": null,
+            "stock_avg_6m_peak_pct": null,
+            "stock_best_runner": "N/A",
+            "sector_squeezes": 0,
+            "sector_breakouts": 0,
+            "sector_conversion_pct": null,
+            "sector_open": 0,
+            "sector_wins": 0,
+            "sector_losses": 0,
+            "sector_breakevens": 0,
+            "sector_win_rate_pct": null,
+            "sector_profit_factor": null,
+            "sector_avg_6m_peak_pct": null,
+            "sector_best_runner": "N/A"
+        }
+    ]
+}
