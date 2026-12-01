@@ -37,20 +37,22 @@ jobs:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
           DISCORD_SECTOR_WEBHOOK: ${{ secrets.DISCORD_SECTOR_WEBHOOK }}
           DISCORD_BUG_WEBHOOK: ${{ secrets.DISCORD_BUG_WEBHOOK }}
+          GSHEET_WEBHOOK_URL: ${{ secrets.GSHEET_WEBHOOK_URL }}
           TV_USERNAME: ${{ secrets.TV_USERNAME }}
           TV_PASSWORD: ${{ secrets.TV_PASSWORD }}
         run: python watchdog.py
 
-      - name: Commit Watchlist & History Updates
+      - name: Commit Watchlist, History & Journal Updates
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
           if [ -f watchlist.json ]; then git add watchlist.json; fi
           if [ -f alert_history.json ]; then git add alert_history.json; fi
+          if [ -f journal.json ]; then git add journal.json; fi
           if git diff --staged --quiet; then
-            echo "No changes to watchlist or alert history. Skipping commit and push."
+            echo "No changes to watchlist, alert history, or journal. Skipping commit and push."
           else
-            git commit -m "Watchdog: Update watchlist and alert history after checks"
+            git commit -m "Watchdog: Update watchlist, alert history, and journal after checks"
             git pull --rebase origin main
             git push
           fi
