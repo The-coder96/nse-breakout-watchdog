@@ -9,6 +9,16 @@
             "sector_squeezes": [],
             "stock_breakouts": [],
             "sector_breakouts": []
+        },
+        "2026-12": {
+            "stock_squeezes": [
+                "NSE:HAL"
+            ],
+            "sector_squeezes": [
+                "NSE:CNX500"
+            ],
+            "stock_breakouts": [],
+            "sector_breakouts": []
         }
     },
     "trades": [],
