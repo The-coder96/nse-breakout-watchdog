@@ -1,5 +1,5 @@
 """
-UNIFIED BREAKOUT SCANNER (STOCKS & SECTORS) + HYBRID DISCORD ALERTS
+UNIFIED BREAKOUT SCANNER (STOCKS & SECTORS) + HYBRID DISCORD ALERTS + JOURNAL ENGINE
 ==================================================================================
 1. Stocks: Multi-Year Breakout (2Y+ Age, <= 5% Gap, Verified Full Fundamentals).
 2. Sectors: 1-10Y Squeezes (Mon-Fri, <= 5% Gap) + Tight Friday ATH Scan (< 1% Gap).
@@ -9,10 +9,18 @@ UNIFIED BREAKOUT SCANNER (STOCKS & SECTORS) + HYBRID DISCORD ALERTS
   - Friday Fresh ATH: Compact text list posted first (info-only).
   - Friday Near ATH (< 1%): Full Native Weekly Charts posted second for visual
     price-action review (info-only, NEVER added to watchlist.json or alert_history.json).
-4. Holiday Shield: Silent exit on weekends & Indian market holidays (XBOM calendar).
-5. Optimization: Playwright launches ONCE only when Day 1 or Friday Near-ATH charts exist.
-6. Error Shield: Universal Bug Reporter routed to DISCORD_BUG_WEBHOOK.
-7. Execution: Silent exit on 0-candidate days (no Discord spam).
+4. Performance Journal & Monthly Scorecard:
+  - Updates confirmed live breakouts in journal.json every evening (Option B trailing
+    engine + 6-month / 120-session post-exit peak & horizon observer).
+  - Tracks monthly Squeeze-to-Breakout conversion ratio.
+  - Syncs journal + scorecards to Google Sheets (via GSHEET_WEBHOOK_URL).
+  - Posts Monthly Strategy Scorecard to Discord on the last calendar day of every month
+    (even if month-end falls on a weekend or Indian market holiday).
+5. Holiday Shield: Silent exit on weekends & Indian market holidays (XBOM calendar),
+   except posting the Month-End Scorecard when month-end falls on a closed day.
+6. Optimization: Playwright launches ONCE only when Day 1 or Friday Near-ATH charts exist.
+7. Error Shield: Universal Bug Reporter routed to DISCORD_BUG_WEBHOOK.
+8. Execution: Silent exit on 0-candidate days (no Discord spam).
 """
 
 import os
@@ -47,6 +55,7 @@ PROJECT_NAME = "NSE Breakout Watchdog"
 # HYBRID RADAR & HOLIDAY SETTINGS (EASY TOGGLES)
 # ==============================================================================
 ALERT_HISTORY_FILE = "alert_history.json"
+JOURNAL_FILE = "journal.json"
 CLICKABLE_RADAR_LINKS = True          # True: ticker name opens TradingView | False: pure plain text
 ALERT_RESET_DAYS = 90                 # Fresh Day 1 chart after 90 days; set to None for permanent text-only until breakout
 ENABLE_FRIDAY_MOMENTUM = True         # True: Friday Fresh/Near ATH scan (never arms watchdog) | False: disable completely
@@ -56,11 +65,32 @@ ENABLE_HOLIDAY_INTERCEPTOR = True     # True: exit silently on weekends & NSE/BS
 EXTRA_NSE_HOLIDAYS = set()            # Optional ad-hoc closures in "YYYY-MM-DD" format, e.g. {"2026-01-15"}
 
 # ==============================================================================
+# JOURNAL & MECHANICAL EXIT RULES (OPTION B — EASY TO TUNE AFTER DATA BUILDS)
+# ==============================================================================
+ENABLE_JOURNAL_ENGINE = True
+ENABLE_MONTHLY_SCORECARD = True
+
+# Stocks: -8% initial SL (Daily Close) -> Breakeven at +16% (2R) -> 12% peak trail
+STOCK_INITIAL_SL_PCT = 8.0
+STOCK_BE_TRIGGER_PCT = 16.0
+STOCK_TRAIL_PCT = 12.0
+
+# Sectors: tighter -4% initial SL (Daily Close) -> Breakeven at +8% (2R) -> 6% peak trail
+SECTOR_INITIAL_SL_PCT = 4.0
+SECTOR_BE_TRIGGER_PCT = 8.0
+SECTOR_TRAIL_PCT = 6.0
+
+BREAKEVEN_BAND_PCT = 0.25             # Realized returns within +/-0.25% count as BREAKEVEN
+POST_EXIT_OBSERVE_SESSIONS = 120      # Continue tracking peak & horizon returns for 6 months (120 trading sessions)
+
+# ==============================================================================
 # SECURE DISCORD WEBHOOK & AUTH CONFIGURATION
 # ==============================================================================
 DISCORD_STOCK_WEBHOOK = os.environ.get("DISCORD_WEBHOOK")
 DISCORD_SECTOR_WEBHOOK = os.environ.get("DISCORD_SECTOR_WEBHOOK")
+DISCORD_JOURNAL_WEBHOOK = os.environ.get("DISCORD_JOURNAL_WEBHOOK") or DISCORD_STOCK_WEBHOOK
 DISCORD_BUG_WEBHOOK = os.environ.get("DISCORD_BUG_WEBHOOK")
+GSHEET_WEBHOOK_URL = os.environ.get("GSHEET_WEBHOOK_URL", "").strip()
 TV_USERNAME = os.environ.get("TV_USERNAME")
 TV_PASSWORD = os.environ.get("TV_PASSWORD")
 
@@ -88,8 +118,11 @@ def send_error_to_discord(error_msg, context=""):
         print(f"[-] Failed to push bug report to Discord: {e}")
 
 # ==============================================================================
-# 📅 INDIAN STOCK MARKET HOLIDAY INTERCEPTOR
+# 📅 INDIAN STOCK MARKET HOLIDAY INTERCEPTOR & MONTH-END CHECK
 # ==============================================================================
+def is_last_day_of_month(date_obj):
+    return (date_obj + timedelta(days=1)).day == 1
+
 def get_indian_market_status(date_str):
     date_obj = datetime.strptime(date_str, "%Y-%m-%d").date()
     if date_obj.weekday() >= 5:
@@ -150,6 +183,439 @@ def save_alert_history(history):
         send_error_to_discord(traceback.format_exc(), context="Saving alert_history.json")
 
 # ==============================================================================
+# 📒 BREAKOUT PERFORMANCE JOURNAL, GOOGLE SHEETS SYNC & MONTHLY SCORECARD
+# ==============================================================================
+def empty_journal():
+    return {
+        "meta": {
+            "last_updated": None,
+            "last_scorecard_month": None
+        },
+        "monthly_funnel": {},
+        "trades": [],
+        "monthly_scorecards": []
+    }
+
+def load_journal():
+    if not os.path.exists(JOURNAL_FILE):
+        return empty_journal()
+    try:
+        with open(JOURNAL_FILE, "r") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            return empty_journal()
+        data.setdefault("meta", {"last_updated": None, "last_scorecard_month": None})
+        data.setdefault("monthly_funnel", {})
+        data.setdefault("trades", [])
+        data.setdefault("monthly_scorecards", [])
+        return data
+    except Exception as e:
+        print(f"[-] Failed to read {JOURNAL_FILE}: {e}")
+        send_error_to_discord(traceback.format_exc(), context="Reading journal.json")
+        return empty_journal()
+
+def save_journal(journal):
+    try:
+        with open(JOURNAL_FILE, "w") as f:
+            json.dump(journal, f, indent=4)
+        print(f"[+] Saved {len(journal.get('trades', []))} breakout trade(s) to {JOURNAL_FILE}.")
+    except Exception as e:
+        print(f"[-] Failed to write {JOURNAL_FILE}: {e}")
+        send_error_to_discord(traceback.format_exc(), context="Saving journal.json")
+
+def ensure_funnel_month(journal, month_key):
+    funnel = journal.setdefault("monthly_funnel", {})
+    if month_key not in funnel or not isinstance(funnel[month_key], dict):
+        funnel[month_key] = {
+            "stock_squeezes": [],
+            "sector_squeezes": [],
+            "stock_breakouts": [],
+            "sector_breakouts": []
+        }
+    else:
+        for k in ["stock_squeezes", "sector_squeezes", "stock_breakouts", "sector_breakouts"]:
+            funnel[month_key].setdefault(k, [])
+    return funnel[month_key]
+
+def record_monthly_squeezes(journal, qualified_items, month_key):
+    bucket = ensure_funnel_month(journal, month_key)
+    for q in qualified_items:
+        # Strict safeguard: exclude Friday <1% momentum sectors from multi-year squeeze funnel
+        if q.get("alert_type") == "MOMENTUM":
+            continue
+        tv_sym = q.get("tv_symbol")
+        if not tv_sym:
+            continue
+        key = "stock_squeezes" if q.get("item_type") == "STOCK" else "sector_squeezes"
+        if tv_sym not in bucket[key]:
+            bucket[key].append(tv_sym)
+
+def get_rule_params(item_type):
+    if item_type == "SECTOR":
+        return SECTOR_INITIAL_SL_PCT, SECTOR_BE_TRIGGER_PCT, SECTOR_TRAIL_PCT
+    return STOCK_INITIAL_SL_PCT, STOCK_BE_TRIGGER_PCT, STOCK_TRAIL_PCT
+
+def fetch_trade_history_df(trade, tv_client):
+    item_type = trade.get("item_type", "STOCK")
+    try:
+        if item_type == "SECTOR":
+            tv_sym = trade.get("tv_symbol", "")
+            if not tv_client or ":" not in tv_sym:
+                return None
+            exchange, symbol = tv_sym.split(":", 1)
+            df = tv_client.get_hist(symbol=symbol, exchange=exchange, interval=Interval.in_daily, n_bars=260)
+            if df is None or df.empty:
+                return None
+            df = df.rename(columns={"open": "Open", "high": "High", "low": "Low", "close": "Close"})
+            return df
+        else:
+            yf_sym = trade.get("yf_symbol") or tv_to_yf(trade.get("tv_symbol", ""))
+            tk = yf.Ticker(yf_sym)
+            df = tk.history(period="1y", auto_adjust=False)
+            if df is None or df.empty:
+                return None
+            return df
+    except Exception as e:
+        print(f"[-] Journal data error for {trade.get('symbol')}: {e}")
+        return None
+
+def update_journal_trades(journal, tv_client, ist_now):
+    trades = journal.get("trades", [])
+    if not trades:
+        return
+
+    updated_count = 0
+    cutoff_time = datetime.strptime("15:30", "%H:%M").time()
+
+    for trade in trades:
+        if trade.get("tracking_complete"):
+            continue
+
+        breakout_date_str = trade.get("breakout_date")
+        entry_price = float(trade.get("trigger_price") or trade.get("breakout_price") or 0)
+        if not breakout_date_str or entry_price <= 0:
+            continue
+
+        df = fetch_trade_history_df(trade, tv_client)
+        if df is None or df.empty:
+            continue
+
+        # Drop incomplete intraday candle if test.py is manually triggered before 3:30 PM IST
+        if df.index[-1].date() == ist_now.date() and ist_now.time() < cutoff_time:
+            df = df.iloc[:-1]
+        if df.empty:
+            continue
+
+        sl_pct, be_trigger_pct, trail_pct = get_rule_params(trade.get("item_type", "STOCK"))
+        last_bar_date = trade.get("last_bar_date") or ""
+        breakout_dt = datetime.strptime(breakout_date_str, "%Y-%m-%d").date()
+
+        # Ensure baseline defaults exist on older/manual records
+        trade.setdefault("initial_stop", round(entry_price * (1.0 - sl_pct / 100.0), 2))
+        trade.setdefault("active_stop", trade["initial_stop"])
+        trade.setdefault("peak_price", entry_price)
+        trade.setdefault("trough_price", entry_price)
+        trade.setdefault("post_exit_high_price", entry_price)
+        trade.setdefault("mfe_pct", 0.0)
+        trade.setdefault("mae_pct", 0.0)
+        trade.setdefault("true_6m_peak_pct", 0.0)
+        trade.setdefault("breakeven_armed", False)
+        trade.setdefault("hit_2r", False)
+        trade.setdefault("days_held", 0)
+        trade.setdefault("sessions_tracked", 0)
+
+        trade_touched = False
+
+        for idx, row in df.iterrows():
+            bar_dt = idx.date()
+            if bar_dt < breakout_dt:
+                continue
+            bar_str = bar_dt.strftime("%Y-%m-%d")
+            if last_bar_date and bar_str <= last_bar_date:
+                continue
+
+            high_p = float(row["High"])
+            low_p = float(row["Low"])
+            close_p = float(row["Close"])
+            close_ret = round(((close_p - entry_price) / entry_price) * 100.0, 2)
+            is_after_breakout_day = (bar_dt > breakout_dt)
+
+            if is_after_breakout_day:
+                trade["sessions_tracked"] = int(trade.get("sessions_tracked", 0)) + 1
+
+            sessions = int(trade.get("sessions_tracked", 0))
+            trade["current_price"] = round(close_p, 2)
+            trade["current_pct"] = close_ret
+
+            # Layer 2: Post-Exit Observer (strictly tracks 6M / 120 trading sessions)
+            if sessions <= POST_EXIT_OBSERVE_SESSIONS:
+                if high_p > float(trade.get("post_exit_high_price", entry_price)):
+                    trade["post_exit_high_price"] = round(high_p, 2)
+                    trade["true_6m_peak_pct"] = round(((high_p - entry_price) / entry_price) * 100.0, 2)
+                    trade["true_6m_peak_date"] = bar_str
+
+                if sessions == 5 and trade.get("ret_1w_pct") is None:
+                    trade["ret_1w_pct"] = close_ret
+                elif sessions == 20 and trade.get("ret_1m_pct") is None:
+                    trade["ret_1m_pct"] = close_ret
+                elif sessions == 60 and trade.get("ret_3m_pct") is None:
+                    trade["ret_3m_pct"] = close_ret
+                elif sessions == 120 and trade.get("ret_6m_pct") is None:
+                    trade["ret_6m_pct"] = close_ret
+
+            # Layer 1: Mechanical Trade Engine (Option B — Daily Close stop check, zero same-bar lookahead)
+            if trade.get("status") == "OPEN":
+                if is_after_breakout_day:
+                    trade["days_held"] = int(trade.get("days_held", 0)) + 1
+
+                # Track open-trade MFE & MAE
+                if high_p > float(trade.get("peak_price", entry_price)):
+                    trade["peak_price"] = round(high_p, 2)
+                    trade["mfe_pct"] = round(((high_p - entry_price) / entry_price) * 100.0, 2)
+                    trade["mfe_date"] = bar_str
+
+                if low_p < float(trade.get("trough_price", entry_price)):
+                    trade["trough_price"] = round(low_p, 2)
+                    trade["mae_pct"] = round(((low_p - entry_price) / entry_price) * 100.0, 2)
+                    trade["mae_date"] = bar_str
+
+                # Evaluate Daily Close against active stop entering today's session
+                active_stop = float(trade.get("active_stop", trade["initial_stop"]))
+                if close_p <= active_stop:
+                    trade["exit_date"] = bar_str
+                    trade["exit_price"] = round(close_p, 2)
+                    trade["realized_pct"] = close_ret
+                    trade["r_multiple"] = round(close_ret / sl_pct, 2)
+
+                    if close_ret > BREAKEVEN_BAND_PCT:
+                        trade["status"] = "WIN"
+                    elif close_ret < -BREAKEVEN_BAND_PCT:
+                        trade["status"] = "LOSS"
+                    else:
+                        trade["status"] = "BREAKEVEN"
+
+                    trade["exit_reason"] = (
+                        "Trailing Stop (Daily Close)"
+                        if trade.get("breakeven_armed")
+                        else "Initial SL (Daily Close)"
+                    )
+                else:
+                    # Still open at EOD -> arm 2R breakeven & ratchet peak-drawdown trail for next session
+                    if float(trade.get("mfe_pct", 0.0)) >= be_trigger_pct:
+                        trade["hit_2r"] = True
+                        trade["breakeven_armed"] = True
+
+                    if trade.get("breakeven_armed"):
+                        trail_stop = round(float(trade["peak_price"]) * (1.0 - trail_pct / 100.0), 2)
+                        trade["active_stop"] = round(max(active_stop, entry_price, trail_stop), 2)
+
+            trade["last_bar_date"] = bar_str
+            trade_touched = True
+
+            if trade.get("status") != "OPEN" and sessions >= POST_EXIT_OBSERVE_SESSIONS:
+                trade["tracking_complete"] = True
+                break
+
+        if trade_touched:
+            updated_count += 1
+
+    print(f"[+] Journal Engine refreshed {updated_count}/{len(trades)} breakout trade(s).")
+
+def compute_segment_stats(trades, item_type, month_key, funnel_bucket):
+    seg_trades = [t for t in trades if t.get("item_type") == item_type]
+    new_this_month = [t for t in seg_trades if str(t.get("breakout_date", "")).startswith(month_key)]
+    open_trades = [t for t in seg_trades if t.get("status") == "OPEN"]
+    closed_all = [t for t in seg_trades if t.get("status") in ["WIN", "LOSS", "BREAKEVEN"]]
+    closed_month = [t for t in closed_all if str(t.get("exit_date", "")).startswith(month_key)]
+
+    wins = [t for t in closed_all if t.get("status") == "WIN"]
+    losses = [t for t in closed_all if t.get("status") == "LOSS"]
+    breakevens = [t for t in closed_all if t.get("status") == "BREAKEVEN"]
+
+    decided = len(wins) + len(losses)
+    win_rate = round((len(wins) / decided) * 100.0, 1) if decided > 0 else None
+
+    avg_win = round(sum(float(t["realized_pct"]) for t in wins) / len(wins), 2) if wins else None
+    avg_loss = round(sum(float(t["realized_pct"]) for t in losses) / len(losses), 2) if losses else None
+
+    gross_profit = sum(float(t["realized_pct"]) for t in wins)
+    gross_loss = abs(sum(float(t["realized_pct"]) for t in losses))
+    if gross_loss > 0:
+        profit_factor = round(gross_profit / gross_loss, 2)
+    elif gross_profit > 0:
+        profit_factor = 99.0
+    else:
+        profit_factor = None
+
+    avg_mfe = round(sum(float(t.get("mfe_pct", 0)) for t in seg_trades) / len(seg_trades), 2) if seg_trades else None
+    avg_mae = round(sum(float(t.get("mae_pct", 0)) for t in seg_trades) / len(seg_trades), 2) if seg_trades else None
+    avg_6m_peak = round(sum(float(t.get("true_6m_peak_pct", 0)) for t in seg_trades) / len(seg_trades), 2) if seg_trades else None
+
+    best_runner = max(seg_trades, key=lambda t: float(t.get("true_6m_peak_pct", t.get("mfe_pct", 0)))) if seg_trades else None
+    worst_fakeout = min(losses, key=lambda t: float(t.get("realized_pct", 0))) if losses else None
+
+    sq_key = "stock_squeezes" if item_type == "STOCK" else "sector_squeezes"
+    bo_key = "stock_breakouts" if item_type == "STOCK" else "sector_breakouts"
+    sq_count = len(funnel_bucket.get(sq_key, []))
+    bo_count = len(funnel_bucket.get(bo_key, []))
+    conv_pct = round((bo_count / sq_count) * 100.0, 1) if sq_count > 0 else None
+
+    return {
+        "month_squeezes": sq_count,
+        "month_breakouts": bo_count,
+        "conversion_pct": conv_pct,
+        "new_breakouts_count": len(new_this_month),
+        "closed_this_month_count": len(closed_month),
+        "open_count": len(open_trades),
+        "total_logged": len(seg_trades),
+        "closed_total": len(closed_all),
+        "wins": len(wins),
+        "losses": len(losses),
+        "breakevens": len(breakevens),
+        "win_rate_pct": win_rate,
+        "avg_win_pct": avg_win,
+        "avg_loss_pct": avg_loss,
+        "profit_factor": profit_factor,
+        "avg_mfe_pct": avg_mfe,
+        "avg_mae_pct": avg_mae,
+        "avg_true_6m_peak_pct": avg_6m_peak,
+        "best_runner": (
+            f"{best_runner['symbol']} (+{float(best_runner.get('true_6m_peak_pct', 0)):.1f}% peak)"
+            if best_runner else "N/A"
+        ),
+        "worst_fakeout": (
+            f"{worst_fakeout['symbol']} ({float(worst_fakeout.get('realized_pct', 0)):.1f}%)"
+            if worst_fakeout else "N/A"
+        )
+    }
+
+def format_segment_lines(title_label, stats):
+    conv_str = f"{stats['conversion_pct']:.1f}%" if stats["conversion_pct"] is not None else "N/A"
+    wr_str = f"{stats['win_rate_pct']:.1f}%" if stats["win_rate_pct"] is not None else "N/A"
+    aw_str = f"+{stats['avg_win_pct']:.2f}%" if stats["avg_win_pct"] is not None else "N/A"
+    al_str = f"{stats['avg_loss_pct']:.2f}%" if stats["avg_loss_pct"] is not None else "N/A"
+    pf_str = (
+        "∞" if stats["profit_factor"] == 99.0
+        else (f"{stats['profit_factor']:.2f}" if stats["profit_factor"] is not None else "N/A")
+    )
+    mfe_str = f"+{stats['avg_mfe_pct']:.2f}%" if stats["avg_mfe_pct"] is not None else "N/A"
+    mae_str = f"{stats['avg_mae_pct']:.2f}%" if stats["avg_mae_pct"] is not None else "N/A"
+    pk_str = f"+{stats['avg_true_6m_peak_pct']:.2f}%" if stats["avg_true_6m_peak_pct"] is not None else "N/A"
+
+    return [
+        f"**{title_label}**",
+        f"• Squeeze-to-Breakout Ratio (Month): **{stats['month_breakouts']} / {stats['month_squeezes']} ({conv_str})**",
+        f"• Month Activity: {stats['new_breakouts_count']} New Breakout(s) | {stats['closed_this_month_count']} Closed | {stats['open_count']} Currently Open",
+        f"• Cumulative Closed ({stats['closed_total']}): **{stats['wins']}W / {stats['losses']}L / {stats['breakevens']}BE** | Win Rate: **{wr_str}** | PF: **{pf_str}**",
+        f"• Avg Win / Avg Loss: {aw_str} / {al_str}",
+        f"• Edge Path (All {stats['total_logged']} Logged): Avg MFE {mfe_str} | Avg MAE {mae_str} | Avg True 6M Peak {pk_str}",
+        f"• Standouts: Best **{stats['best_runner']}** | Worst **{stats['worst_fakeout']}**",
+        ""
+    ]
+
+def maybe_generate_and_post_monthly_scorecard(journal, today_date):
+    if not ENABLE_MONTHLY_SCORECARD or not is_last_day_of_month(today_date):
+        return False
+
+    month_key = today_date.strftime("%Y-%m")
+    if journal.get("meta", {}).get("last_scorecard_month") == month_key:
+        print(f"[*] Monthly Scorecard for {month_key} already sent. Skipping duplicate.")
+        return False
+
+    month_label = today_date.strftime("%B %Y")
+    funnel_bucket = ensure_funnel_month(journal, month_key)
+    trades = journal.get("trades", [])
+
+    stock_stats = compute_segment_stats(trades, "STOCK", month_key, funnel_bucket)
+    sector_stats = compute_segment_stats(trades, "SECTOR", month_key, funnel_bucket)
+
+    scorecard_record = {
+        "month": month_key,
+        "generated_date": today_date.strftime("%Y-%m-%d"),
+        "stock_squeezes": stock_stats["month_squeezes"],
+        "stock_breakouts": stock_stats["month_breakouts"],
+        "stock_conversion_pct": stock_stats["conversion_pct"],
+        "stock_open": stock_stats["open_count"],
+        "stock_wins": stock_stats["wins"],
+        "stock_losses": stock_stats["losses"],
+        "stock_breakevens": stock_stats["breakevens"],
+        "stock_win_rate_pct": stock_stats["win_rate_pct"],
+        "stock_avg_win_pct": stock_stats["avg_win_pct"],
+        "stock_avg_loss_pct": stock_stats["avg_loss_pct"],
+        "stock_profit_factor": stock_stats["profit_factor"],
+        "stock_avg_mfe_pct": stock_stats["avg_mfe_pct"],
+        "stock_avg_mae_pct": stock_stats["avg_mae_pct"],
+        "stock_avg_6m_peak_pct": stock_stats["avg_true_6m_peak_pct"],
+        "stock_best_runner": stock_stats["best_runner"],
+        "sector_squeezes": sector_stats["month_squeezes"],
+        "sector_breakouts": sector_stats["month_breakouts"],
+        "sector_conversion_pct": sector_stats["conversion_pct"],
+        "sector_open": sector_stats["open_count"],
+        "sector_wins": sector_stats["wins"],
+        "sector_losses": sector_stats["losses"],
+        "sector_breakevens": sector_stats["breakevens"],
+        "sector_win_rate_pct": sector_stats["win_rate_pct"],
+        "sector_profit_factor": sector_stats["profit_factor"],
+        "sector_avg_6m_peak_pct": sector_stats["avg_true_6m_peak_pct"],
+        "sector_best_runner": sector_stats["best_runner"]
+    }
+
+    scorecards = [s for s in journal.get("monthly_scorecards", []) if s.get("month") != month_key]
+    scorecards.append(scorecard_record)
+    journal["monthly_scorecards"] = scorecards
+    journal["meta"]["last_scorecard_month"] = month_key
+
+    lines = [
+        f"🏆 **MONTHLY BREAKOUT STRATEGY SCORECARD — {month_label}**",
+        f"*Rules: Stocks -{STOCK_INITIAL_SL_PCT:g}% SL / +{STOCK_BE_TRIGGER_PCT:g}% BE / {STOCK_TRAIL_PCT:g}% Trail | Sectors -{SECTOR_INITIAL_SL_PCT:g}% SL / +{SECTOR_BE_TRIGGER_PCT:g}% BE / {SECTOR_TRAIL_PCT:g}% Trail (Daily Close)*",
+        ""
+    ]
+    lines.extend(format_segment_lines("📈 STOCKS (2Y+ Multi-Year Breakouts)", stock_stats))
+    lines.extend(format_segment_lines("🧭 SECTORS (1–10Y Multi-Year Breakouts)", sector_stats))
+
+    if DISCORD_JOURNAL_WEBHOOK:
+        post_chunked_text(DISCORD_JOURNAL_WEBHOOK, lines, f"Monthly Scorecard ({month_key})")
+        print(f"[+] Sent Monthly Breakout Strategy Scorecard for {month_label}.")
+    else:
+        print("[-] No Discord webhook configured for Monthly Scorecard.")
+
+    return True
+
+def sync_journal_to_gsheet(journal):
+    if not GSHEET_WEBHOOK_URL:
+        print("[*] GSHEET_WEBHOOK_URL not configured. Skipping Google Sheets sync.")
+        return
+
+    payload = {
+        "action": "sync_all",
+        "trades": journal.get("trades", []),
+        "monthly_scorecards": journal.get("monthly_scorecards", [])
+    }
+
+    try:
+        res = requests.post(GSHEET_WEBHOOK_URL, json=payload, timeout=25)
+        if res.status_code in [200, 201, 204]:
+            print(f"[+] Synced {len(payload['trades'])} trade(s) and {len(payload['monthly_scorecards'])} scorecard(s) to Google Sheets.")
+        else:
+            send_error_to_discord(
+                f"Google Sheets webhook returned {res.status_code}: {res.text[:500]}",
+                context="Google Sheets Sync"
+            )
+    except Exception as e:
+        print(f"[-] Google Sheets sync failed: {e}")
+        send_error_to_discord(traceback.format_exc(), context="Google Sheets Sync")
+
+def run_month_end_scorecard_only(today_date):
+    if not ENABLE_JOURNAL_ENGINE or not ENABLE_MONTHLY_SCORECARD:
+        return
+    journal = load_journal()
+    posted = maybe_generate_and_post_monthly_scorecard(journal, today_date)
+    if posted:
+        journal["meta"]["last_updated"] = today_date.strftime("%Y-%m-%d")
+        save_journal(journal)
+        sync_journal_to_gsheet(journal)
+
+# ==============================================================================
 # SECTOR UNIVERSE (29 INDICES)
 # ==============================================================================
 SECTOR_INDICES = [
@@ -185,8 +651,15 @@ def save_watchlist(qualified_items):
             "current_price": round(float(q["current_price"]), 2),
             "distance_pct": round(float(q["distance_pct"]), 2),
             "lh_date": q["lh_date"],
+            "age_years": round(float(q.get("age_years", 0)), 2),
             "item_type": q["item_type"]
         }
+        if q["item_type"] == "STOCK":
+            item_data["total_revenue"] = float(q.get("total_revenue", 0) or 0)
+            item_data["net_income"] = float(q.get("net_income", 0) or 0)
+            item_data["ebitda"] = float(q.get("ebitda", 0) or 0)
+            item_data["eps"] = round(float(q.get("eps", 0) or 0), 2)
+
         watchlist.append(item_data)
 
     with open("watchlist.json", "w") as f:
@@ -665,8 +1138,10 @@ def analyze_sector(idx, df, is_friday):
 def run_scan():
     all_qualified = []            # True multi-year squeezes ONLY (stocks + 1-10Y squeeze sectors)
     friday_momentum_sectors = []  # Info-only Friday ATH leaders (< 1% gap; never saved to watchlist/history)
-    today_date = datetime.now(tz=IST).date()
+    ist_now = datetime.now(tz=IST)
+    today_date = ist_now.date()
     today_str = today_date.strftime("%Y-%m-%d")
+    month_key = today_date.strftime("%Y-%m")
     history = load_alert_history()
 
     try:
@@ -692,7 +1167,7 @@ def run_scan():
 
     print("\n[Pass 2] Scanning 29 Sector & Thematic Indices via TradingView...")
     if tv:
-        is_friday = (datetime.now(tz=IST).weekday() == 4)
+        is_friday = (ist_now.weekday() == 4)
         for idx in SECTOR_INDICES:
             exchange, symbol = idx["tv"].split(":")
             try:
@@ -869,18 +1344,33 @@ def run_scan():
     save_watchlist(all_qualified)
     save_alert_history(history)
 
+    # 5. Breakout Journal Engine: funnel tracking, daily EOD updates, Month-End Scorecard & Google Sheets sync
+    if ENABLE_JOURNAL_ENGINE:
+        print("\n[Pass 3] Updating Breakout Performance Journal...")
+        journal = load_journal()
+        record_monthly_squeezes(journal, all_qualified, month_key)
+        update_journal_trades(journal, tv, ist_now)
+        maybe_generate_and_post_monthly_scorecard(journal, today_date)
+        journal["meta"]["last_updated"] = today_str
+        save_journal(journal)
+        sync_journal_to_gsheet(journal)
+
 if __name__ == "__main__":
     try:
+        ist_now = datetime.now(tz=IST)
+        today_date = ist_now.date()
+        today_str = today_date.strftime("%Y-%m-%d")
+
         if ENABLE_HOLIDAY_INTERCEPTOR:
-            today_str = datetime.now(tz=IST).strftime("%Y-%m-%d")
             status = get_indian_market_status(today_str)
 
-            if status["is_weekend"]:
-                print(f"Today ({today_str}) is a weekend. Exiting silently.")
-                sys.exit(0)
-
-            if not status["is_open"]:
-                print(f"Indian Market Holiday Detected ({today_str}): {status['reason']}. Exiting silently.")
+            if status["is_weekend"] or not status["is_open"]:
+                reason = "a weekend" if status["is_weekend"] else f"an Indian market holiday ({status['reason']})"
+                if is_last_day_of_month(today_date):
+                    print(f"Today ({today_str}) is {reason} AND month-end. Sending Monthly Scorecard before exiting.")
+                    run_month_end_scorecard_only(today_date)
+                else:
+                    print(f"Today ({today_str}) is {reason}. Exiting silently.")
                 sys.exit(0)
 
         run_scan()
