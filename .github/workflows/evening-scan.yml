@@ -2,6 +2,16 @@ name: Evening Breakout Scanner
 
 on:
   workflow_dispatch: # Can be triggered manually or via cron-job.org API
+    inputs:
+      run_mode:
+        description: "Select Run Mode"
+        type: choice
+        required: false
+        default: "Normal Evening Scan"
+        options:
+          - Normal Evening Scan
+          - Monthly Scorecard Only (Previous Month)
+          - Monthly Scorecard Only (Current Month)
 
 permissions:
   contents: write
@@ -30,6 +40,7 @@ jobs:
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
 
       - name: Install Playwright Chromium Browser
+        if: ${{ inputs.run_mode == '' || inputs.run_mode == 'Normal Evening Scan' }}
         run: |
           playwright install --with-deps chromium
 
@@ -41,6 +52,7 @@ jobs:
           GSHEET_WEBHOOK_URL: ${{ secrets.GSHEET_WEBHOOK_URL }}
           TV_USERNAME: ${{ secrets.TV_USERNAME }}
           TV_PASSWORD: ${{ secrets.TV_PASSWORD }}
+          RUN_MODE: ${{ inputs.run_mode || 'Normal Evening Scan' }}
         run: python test.py
 
       - name: Commit and Push Watchlist, History & Journal
