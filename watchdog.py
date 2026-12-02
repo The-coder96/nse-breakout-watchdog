@@ -1,5 +1,5 @@
 """
-LIVE INTRADAY BREAKOUT WATCHDOG (STOCKS & SECTORS) + JOURNAL LOGGER
+LIVE INTRADAY BREAKOUT WATCHDOG (STOCKS & SECTORS) + JOURNAL & SQUEEZE RADAR SYNC
 ==================================================================================
 Reads watchlist.json and checks live prices.
 If a Stock OR Sector crosses its multi-year ATH:
@@ -8,7 +8,8 @@ If a Stock OR Sector crosses its multi-year ATH:
 3. Captures a crisp native TradingView 1W chart snapshot (Ctrl+Alt+S -> Camera -> Clean DOM fallback).
 4. Sends the alert + attached PNG chart + clean embed-free link to the routed Discord webhook.
 5. Clears triggered symbols from both watchlist.json and alert_history.json.
-6. Logs confirmed live breakouts to journal.json and syncs them to Google Sheets.
+6. Logs confirmed live breakouts to journal.json, adds them to Breakout_Journal,
+   and removes them from Squeeze_Radar in the same Google Sheets sync.
 """
 
 import os
@@ -69,10 +70,15 @@ def send_error_to_discord(error_msg, context="Watchdog"):
 
     tag = f"🚨 [{PROJECT_NAME} Error - {context}]"
     trace_text = str(error_msg).strip()
-    if len(trace_text) > 1800:
-        trace_text = trace_text[-1800:]
+    if len(trace_text) > 1650:
+        trace_text = trace_text[-1650:]
 
-    discord_message = f"{tag}\n```\n{trace_text}\n```"
+    server_url = os.environ.get("GITHUB_SERVER_URL")
+    repo = os.environ.get("GITHUB_REPOSITORY")
+    run_id = os.environ.get("GITHUB_RUN_ID")
+    log_line = f"\n🔗 **Inspect Log:** <{server_url}/{repo}/actions/runs/{run_id}>" if (server_url and repo and run_id) else ""
+
+    discord_message = f"{tag}\n```\n{trace_text}\n```{log_line}"
 
     try:
         requests.post(DISCORD_BUG_WEBHOOK, json={"content": discord_message}, timeout=10)
@@ -118,8 +124,18 @@ def get_indian_market_status(date_str):
     }
 
 # ==============================================================================
-# ALERT HISTORY CLEANUP ON LIVE BREAKOUT
+# ALERT HISTORY CLEANUP & SQUEEZE RADAR BUILDER
 # ==============================================================================
+def load_alert_history():
+    if not os.path.exists(ALERT_HISTORY_FILE):
+        return {}
+    try:
+        with open(ALERT_HISTORY_FILE, "r") as f:
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
 def clear_from_alert_history(tv_symbols):
     if not tv_symbols or not os.path.exists(ALERT_HISTORY_FILE):
         return
@@ -144,6 +160,50 @@ def clear_from_alert_history(tv_symbols):
     except Exception as e:
         print(f"[-] Failed to update {ALERT_HISTORY_FILE}: {e}")
         send_error_to_discord(traceback.format_exc(), context="Updating alert_history.json")
+
+def build_squeeze_radar_rows(watchlist_items, history, updated_str):
+    rows = []
+    hist_map = history if isinstance(history, dict) else {}
+    sorted_items = sorted(watchlist_items or [], key=lambda x: float(x.get("distance_pct", 999)))
+
+    for item in sorted_items:
+        tv_sym = item.get("tv_symbol", "")
+        rec = hist_map.get(tv_sym, {}) if tv_sym else {}
+        days_in_zone = int(rec.get("days_in_zone", 1) or 1)
+        first_alert_date = rec.get("first_alert_date", "")
+        reentered = bool(rec.get("reentered_today", False))
+
+        if reentered:
+            status_label = "Re-entered"
+        elif days_in_zone <= 1:
+            status_label = "Day 1 (New)"
+        else:
+            status_label = "Active"
+
+        is_stock = (item.get("item_type") == "STOCK")
+        formatted_symbol = tv_sym.replace(":", "%3A")
+        tv_link = f"https://www.tradingview.com/chart/?symbol={formatted_symbol}&interval=1W" if tv_sym else ""
+
+        rows.append({
+            "symbol": item.get("symbol", ""),
+            "tv_symbol": tv_sym,
+            "item_type": item.get("item_type", "STOCK"),
+            "status": status_label,
+            "days_in_zone": days_in_zone,
+            "current_price": round(float(item.get("current_price", 0) or 0), 2),
+            "target": round(float(item.get("target", 0) or 0), 2),
+            "distance_pct": round(float(item.get("distance_pct", 0) or 0), 2),
+            "lh_date": item.get("lh_date", ""),
+            "age_years": round(float(item.get("age_years", 0) or 0), 2),
+            "first_alert_date": first_alert_date,
+            "total_revenue_cr": round(float(item.get("total_revenue", 0) or 0) / 10000000.0, 2) if is_stock else None,
+            "net_income_cr": round(float(item.get("net_income", 0) or 0) / 10000000.0, 2) if is_stock else None,
+            "ebitda_cr": round(float(item.get("ebitda", 0) or 0) / 10000000.0, 2) if is_stock else None,
+            "eps": round(float(item.get("eps", 0) or 0), 2) if is_stock else None,
+            "tv_link": tv_link,
+            "last_updated": updated_str
+        })
+    return rows
 
 # ==============================================================================
 # 📒 BREAKOUT PERFORMANCE JOURNAL LOGGER & GOOGLE SHEETS SYNC
@@ -200,7 +260,7 @@ def ensure_funnel_month(journal, month_key):
             funnel[month_key].setdefault(k, [])
     return funnel[month_key]
 
-def sync_journal_to_gsheet(journal):
+def sync_journal_to_gsheet(journal, squeeze_radar=None):
     if not GSHEET_WEBHOOK_URL:
         print("[*] GSHEET_WEBHOOK_URL not configured. Skipping Google Sheets sync.")
         return
@@ -210,11 +270,14 @@ def sync_journal_to_gsheet(journal):
         "trades": journal.get("trades", []),
         "monthly_scorecards": journal.get("monthly_scorecards", [])
     }
+    if squeeze_radar is not None:
+        payload["squeeze_radar"] = squeeze_radar
 
     try:
         res = requests.post(GSHEET_WEBHOOK_URL, json=payload, timeout=25)
         if res.status_code in [200, 201, 204]:
-            print(f"[+] Synced {len(payload['trades'])} trade(s) to Google Sheets.")
+            sq_msg = f" and {len(squeeze_radar)} active squeeze(s)" if squeeze_radar is not None else ""
+            print(f"[+] Synced {len(payload['trades'])} trade(s){sq_msg} to Google Sheets.")
         else:
             send_error_to_discord(
                 f"Google Sheets webhook returned {res.status_code}: {res.text[:500]}",
@@ -224,13 +287,14 @@ def sync_journal_to_gsheet(journal):
         print(f"[-] Watchdog Google Sheets sync failed: {e}")
         send_error_to_discord(traceback.format_exc(), context="Watchdog Google Sheets Sync")
 
-def log_breakouts_to_journal(triggered_items):
+def log_breakouts_to_journal(triggered_items, remaining_items):
     if not triggered_items:
         return
 
     ist_now = datetime.now(tz=IST)
     today_str = ist_now.strftime("%Y-%m-%d")
     time_str = ist_now.strftime("%H:%M")
+    updated_str = ist_now.strftime("%Y-%m-%d %H:%M IST")
     month_key = ist_now.strftime("%Y-%m")
 
     journal = load_journal()
@@ -245,7 +309,6 @@ def log_breakouts_to_journal(triggered_items):
         target = round(float(item.get("target", 0) or 0), 2)
         entry_price = round(float(live_price), 2)
 
-        # Record in monthly funnel (also add to squeezes if carried over from prior month)
         if tv_symbol:
             bo_key = "stock_breakouts" if item_type == "STOCK" else "sector_breakouts"
             sq_key = "stock_squeezes" if item_type == "STOCK" else "sector_squeezes"
@@ -254,7 +317,6 @@ def log_breakouts_to_journal(triggered_items):
             if tv_symbol not in bucket[sq_key]:
                 bucket[sq_key].append(tv_symbol)
 
-        # Prevent duplicate entry if manually re-triggered on the same day
         already_logged = any(
             t.get("tv_symbol") == tv_symbol and t.get("breakout_date") == today_str
             for t in trades
@@ -327,8 +389,12 @@ def log_breakouts_to_journal(triggered_items):
     if added > 0:
         journal["meta"]["last_updated"] = today_str
         save_journal(journal)
-        sync_journal_to_gsheet(journal)
         print(f"[+] Logged {added} confirmed live breakout(s) to {JOURNAL_FILE}.")
+
+    # Always sync remaining_items to Squeeze_Radar so triggered symbols drop off immediately
+    history = load_alert_history()
+    squeeze_rows = build_squeeze_radar_rows(remaining_items, history, updated_str)
+    sync_journal_to_gsheet(journal, squeeze_radar=squeeze_rows)
 
 # ==============================================================================
 # PLAYWRIGHT VISUAL ENGINE (MATCHES test.py)
@@ -389,7 +455,6 @@ def capture_breakout_chart(page, tv_symbol, timeframe="1W"):
         except Exception:
             pass
 
-    # 5Y base + 2x zoom-out keeps multi-year peaks (e.g., 2021) framed alongside current price
     try:
         page.get_by_text("5Y", exact=True).click(timeout=3000)
         page.wait_for_timeout(1500)
@@ -407,12 +472,10 @@ def capture_breakout_chart(page, tv_symbol, timeframe="1W"):
             page.keyboard.press("Control+ArrowDown")
             page.wait_for_timeout(150)
 
-    # Center click for 1440x810 viewport before triggering native chart export
     page.mouse.click(720, 405)
     page.wait_for_timeout(1000)
     native_success = False
 
-    # Attempt 1: Native Ctrl+Alt+S chart export
     try:
         with page.expect_download(timeout=6000) as download_info:
             page.keyboard.down("Control")
@@ -426,7 +489,6 @@ def capture_breakout_chart(page, tv_symbol, timeframe="1W"):
     except Exception:
         pass
 
-    # Attempt 2: Native Camera toolbar button
     if not native_success:
         try:
             camera_btn = page.locator('button[id="header-toolbar-screenshot"], [data-name="header-toolbar-screenshot"]').first
@@ -441,7 +503,6 @@ def capture_breakout_chart(page, tv_symbol, timeframe="1W"):
         except Exception:
             pass
 
-    # Attempt 3: Edge-to-edge DOM cleanup fallback
     if not native_success:
         try:
             page.evaluate('''
@@ -471,7 +532,6 @@ def send_alert(item, live_price, image_path=None):
     target = float(item["target"])
     tv_symbol = item.get("tv_symbol", "")
 
-    # <url> suppresses Discord's generic link preview while keeping the clickable blue link
     formatted_symbol = tv_symbol.replace(":", "%3A")
     tv_link = f"<https://www.tradingview.com/chart/?symbol={formatted_symbol}&interval=1W>"
 
@@ -583,6 +643,9 @@ def main():
                 if live_price >= target and target > 0:
                     triggered_items.append((item, live_price))
                 else:
+                    if target > 0:
+                        item["current_price"] = round(live_price, 2)
+                        item["distance_pct"] = round(max(0.0, ((target - live_price) / target) * 100.0), 2)
                     remaining_items.append(item)
             else:
                 print(f"[-] Could not fetch live price for {symbol}")
@@ -592,7 +655,6 @@ def main():
             print(f"Error checking {symbol}: {e}")
             remaining_items.append(item)
 
-    # Only spin up Playwright when at least 1 breakout actually triggers
     if triggered_items:
         print(f"\n[!] Initializing Visual Engine for {len(triggered_items)} live breakout(s)...")
         with sync_playwright() as p:
@@ -624,15 +686,15 @@ def main():
 
         clear_from_alert_history([item.get("tv_symbol") for item, _ in triggered_items if item.get("tv_symbol")])
 
-        if ENABLE_JOURNAL_ENGINE:
-            log_breakouts_to_journal(triggered_items)
-
-    # Overwrite watchlist, dropping only the items that triggered an alert
+    # Save updated watchlist first, then sync Breakout_Journal + Squeeze_Radar together
     try:
         with open(WATCHLIST_FILE, "w") as f:
             json.dump(remaining_items, f, indent=4)
     except Exception:
         send_error_to_discord(traceback.format_exc(), context="Saving watchlist.json")
+
+    if triggered_items and ENABLE_JOURNAL_ENGINE:
+        log_breakouts_to_journal(triggered_items, remaining_items)
 
 if __name__ == "__main__":
     try:
