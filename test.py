@@ -34,7 +34,6 @@ import requests
 from datetime import datetime, timedelta, timezone
 import pandas as pd
 import yfinance as yf
-from tradingview_screener import Query, col
 from tvDatafeed import TvDatafeed, Interval
 from playwright.sync_api import sync_playwright
 
@@ -1071,31 +1070,64 @@ def tv_to_yf(tv_symbol):
     return f"{tv_symbol.split(':')[-1].strip().replace('_', '-')}.NS"
 
 def fetch_tv_candidates(limit_size):
+    url = "https://scanner.tradingview.com/india/scan"
+    columns = [
+        "name",
+        "close",
+        "volume",
+        "market_cap_basic",
+        "High.All",
+        "total_revenue",
+        "net_income",
+        "ebitda",
+        "basic_eps_net_income"
+    ]
+    payload = {
+        "markets": ["india"],
+        "symbols": {"query": {"types": []}, "tickers": []},
+        "options": {"lang": "en"},
+        "columns": columns,
+        "filter": [
+            {"left": "exchange", "operation": "in_range", "right": ["NSE"]},
+            {"left": "type", "operation": "in_range", "right": ["stock"]},
+            {"left": "close", "operation": "greater", "right": 50},
+            {"left": "volume", "operation": "greater", "right": 50000},
+            {"left": "net_income", "operation": "greater", "right": 0},
+            {"left": "total_revenue", "operation": "greater", "right": 100000000}
+        ],
+        "sort": {"sortBy": "market_cap_basic", "sortOrder": "desc"},
+        "range": [0, limit_size]
+    }
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Content-Type": "application/json"
+    }
+
     try:
-        count, df = (
-            Query().set_markets("india")
-            .select("name", "close", "volume", "market_cap_basic", "High.All", "total_revenue", "net_income", "ebitda", "basic_eps_net_income")
-            .where(col("exchange").isin(["NSE"]), col("type").isin(["stock"]), col("close") > 50, col("volume") > 50000, col("net_income") > 0, col("total_revenue") > 100000000)
-            .order_by("market_cap_basic", ascending=False).limit(limit_size).get_scanner_data()
-        )
+        res = requests.post(url, json=payload, headers=headers, timeout=30)
+        res.raise_for_status()
+        data = res.json().get("data", [])
+
         candidates = []
-        for _, row in df.iterrows():
-            name = str(row.get("name", ""))
-            close = float(row.get("close", 0) or 0)
-            high_all = float(row.get("High.All", 0) or 0)
-            if "RR" in name or "INVIT" in name or name in ["NHIT", "VERTIS", "KRT", "EMBASSY"]: continue
+        for item in data:
+            row = dict(zip(columns, item.get("d", [])))
+            name = str(row.get("name") or "")
+            close = float(row.get("close") or 0)
+            high_all = float(row.get("High.All") or 0)
+            if "RR" in name or "INVIT" in name or name in ["NHIT", "VERTIS", "KRT", "EMBASSY"]:
+                continue
             if close > 0 and high_all > 0 and (((high_all - close) / high_all) * 100.0) <= 15.0:
                 candidates.append({
-                    "tv_symbol": str(row.get("ticker", "")),
+                    "tv_symbol": str(item.get("s") or ""),
                     "name": name,
                     "close": close,
-                    "total_revenue": float(row.get("total_revenue", 0) or 0),
-                    "net_income": float(row.get("net_income", 0) or 0),
-                    "ebitda": float(row.get("ebitda", 0) or 0),
-                    "eps": float(row.get("basic_eps_net_income", 0) or 0)
+                    "total_revenue": float(row.get("total_revenue") or 0),
+                    "net_income": float(row.get("net_income") or 0),
+                    "ebitda": float(row.get("ebitda") or 0),
+                    "eps": float(row.get("basic_eps_net_income") or 0)
                 })
         return candidates
-    except Exception as e:
+    except Exception:
         send_error_to_discord(traceback.format_exc(), context="TV Screener Query")
         return []
 
