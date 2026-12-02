@@ -31,7 +31,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.10'
+          python-version: '3.11'
 
       - name: Install Python Dependencies
         run: |
@@ -69,3 +69,22 @@ jobs:
             git pull --rebase origin main
             git push
           fi
+
+      - name: Notify Discord on Workflow Failure
+        if: failure()
+        env:
+          DISCORD_BUG_WEBHOOK: ${{ secrets.DISCORD_BUG_WEBHOOK }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          WORKFLOW_NAME: ${{ github.workflow }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          if [ -z "$DISCORD_BUG_WEBHOOK" ]; then
+            echo "DISCORD_BUG_WEBHOOK not set. Skipping failure alert."
+            exit 0
+          fi
+          PAYLOAD=$(jq -n \
+            --arg wf "$WORKFLOW_NAME" \
+            --arg num "$RUN_NUMBER" \
+            --arg url "$RUN_URL" \
+            '{content: ("🚨 **GitHub Actions Failed: " + $wf + " (#" + $num + ")**\nA workflow step failed (dependency install, Playwright setup, script crash, or git push).\n🔗 **Inspect Log:** <" + $url + ">")}')
+          curl -sS -X POST -H "Content-Type: application/json" -d "$PAYLOAD" "$DISCORD_BUG_WEBHOOK"
