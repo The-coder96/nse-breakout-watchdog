@@ -10,6 +10,7 @@ on:
         default: "Normal Evening Scan"
         options:
           - Normal Evening Scan
+          - Sync Sheet Only (Squeeze Radar & Journal)
           - Monthly Scorecard Only (Previous Month)
           - Monthly Scorecard Only (Current Month)
 
