@@ -9,18 +9,19 @@ UNIFIED BREAKOUT SCANNER (STOCKS & SECTORS) + HYBRID DISCORD ALERTS + JOURNAL EN
   - Friday Fresh ATH: Compact text list posted first (info-only).
   - Friday Near ATH (< 1%): Full Native Weekly Charts posted second for visual
     price-action review (info-only, NEVER added to watchlist.json or alert_history.json).
-4. Performance Journal & Monthly Scorecard:
+4. Performance Journal, Squeeze Radar Tab & Monthly Scorecard:
   - Updates confirmed live breakouts in journal.json every evening (Option B trailing
     engine + 6-month / 120-session post-exit peak & horizon observer).
   - Tracks monthly Squeeze-to-Breakout conversion ratio.
-  - Syncs journal + scorecards to Google Sheets (via GSHEET_WEBHOOK_URL).
+  - Syncs Breakout_Journal, Monthly_Scorecard, and active <= 5% Squeeze_Radar
+    to Google Sheets (via GSHEET_WEBHOOK_URL).
   - Posts separate Monthly Strategy Scorecards to existing Stock & Sector Discord
     webhooks on the last calendar day of every month (even on weekends/holidays),
     or standalone via GitHub Actions dropdown (RUN_MODE).
 5. Holiday Shield: Silent exit on weekends & Indian market holidays (XBOM calendar),
    except posting the Month-End Scorecards when month-end falls on a closed day.
 6. Optimization: Playwright launches ONCE only when Day 1 or Friday Near-ATH charts exist.
-7. Error Shield: Universal Bug Reporter routed to DISCORD_BUG_WEBHOOK.
+7. Error Shield: Universal Bug Reporter routed to DISCORD_BUG_WEBHOOK with run link.
 8. Execution: Silent exit on 0-candidate days (no Discord spam).
 """
 
@@ -54,6 +55,7 @@ PROJECT_NAME = "NSE Breakout Watchdog"
 # ==============================================================================
 # HYBRID RADAR & HOLIDAY SETTINGS (EASY TOGGLES)
 # ==============================================================================
+WATCHLIST_FILE = "watchlist.json"
 ALERT_HISTORY_FILE = "alert_history.json"
 JOURNAL_FILE = "journal.json"
 CLICKABLE_RADAR_LINKS = True          # True: ticker name opens TradingView | False: pure plain text
@@ -107,10 +109,15 @@ def send_error_to_discord(error_msg, context=""):
         tag = f"🚨 [{PROJECT_NAME} Error - {context}]"
 
     trace_text = str(error_msg).strip()
-    if len(trace_text) > 1800:
-        trace_text = trace_text[-1800:]
+    if len(trace_text) > 1650:
+        trace_text = trace_text[-1650:]
 
-    discord_message = f"{tag}\n```\n{trace_text}\n```"
+    server_url = os.environ.get("GITHUB_SERVER_URL")
+    repo = os.environ.get("GITHUB_REPOSITORY")
+    run_id = os.environ.get("GITHUB_RUN_ID")
+    log_line = f"\n🔗 **Inspect Log:** <{server_url}/{repo}/actions/runs/{run_id}>" if (server_url and repo and run_id) else ""
+
+    discord_message = f"{tag}\n```\n{trace_text}\n```{log_line}"
 
     try:
         requests.post(DISCORD_BUG_WEBHOOK, json={"content": discord_message}, timeout=10)
@@ -159,7 +166,7 @@ def get_indian_market_status(date_str):
     }
 
 # ==============================================================================
-# ALERT HISTORY MEMORY MANAGEMENT
+# ALERT HISTORY & WATCHLIST MEMORY MANAGEMENT
 # ==============================================================================
 def load_alert_history():
     if not os.path.exists(ALERT_HISTORY_FILE):
@@ -181,6 +188,62 @@ def save_alert_history(history):
     except Exception as e:
         print(f"[-] Failed to write {ALERT_HISTORY_FILE}: {e}")
         send_error_to_discord(traceback.format_exc(), context="Saving alert_history.json")
+
+def load_watchlist():
+    if not os.path.exists(WATCHLIST_FILE):
+        return []
+    try:
+        with open(WATCHLIST_FILE, "r") as f:
+            data = json.load(f)
+            return data if isinstance(data, list) else []
+    except Exception as e:
+        print(f"[-] Failed to read {WATCHLIST_FILE}: {e}")
+        send_error_to_discord(traceback.format_exc(), context="Reading watchlist.json")
+        return []
+
+def build_squeeze_radar_rows(watchlist_items, history, updated_str):
+    rows = []
+    hist_map = history if isinstance(history, dict) else {}
+    sorted_items = sorted(watchlist_items or [], key=lambda x: float(x.get("distance_pct", 999)))
+
+    for item in sorted_items:
+        tv_sym = item.get("tv_symbol", "")
+        rec = hist_map.get(tv_sym, {}) if tv_sym else {}
+        days_in_zone = int(rec.get("days_in_zone", 1) or 1)
+        first_alert_date = rec.get("first_alert_date", "")
+        reentered = bool(rec.get("reentered_today", False))
+
+        if reentered:
+            status_label = "Re-entered"
+        elif days_in_zone <= 1:
+            status_label = "Day 1 (New)"
+        else:
+            status_label = "Active"
+
+        is_stock = (item.get("item_type") == "STOCK")
+        formatted_symbol = tv_sym.replace(":", "%3A")
+        tv_link = f"https://www.tradingview.com/chart/?symbol={formatted_symbol}&interval=1W" if tv_sym else ""
+
+        rows.append({
+            "symbol": item.get("symbol", ""),
+            "tv_symbol": tv_sym,
+            "item_type": item.get("item_type", "STOCK"),
+            "status": status_label,
+            "days_in_zone": days_in_zone,
+            "current_price": round(float(item.get("current_price", 0) or 0), 2),
+            "target": round(float(item.get("target", 0) or 0), 2),
+            "distance_pct": round(float(item.get("distance_pct", 0) or 0), 2),
+            "lh_date": item.get("lh_date", ""),
+            "age_years": round(float(item.get("age_years", 0) or 0), 2),
+            "first_alert_date": first_alert_date,
+            "total_revenue_cr": round(float(item.get("total_revenue", 0) or 0) / 10000000.0, 2) if is_stock else None,
+            "net_income_cr": round(float(item.get("net_income", 0) or 0) / 10000000.0, 2) if is_stock else None,
+            "ebitda_cr": round(float(item.get("ebitda", 0) or 0) / 10000000.0, 2) if is_stock else None,
+            "eps": round(float(item.get("eps", 0) or 0), 2) if is_stock else None,
+            "tv_link": tv_link,
+            "last_updated": updated_str
+        })
+    return rows
 
 # ==============================================================================
 # 📒 BREAKOUT PERFORMANCE JOURNAL, GOOGLE SHEETS SYNC & MONTHLY SCORECARD
@@ -310,7 +373,6 @@ def update_journal_trades(journal, tv_client, ist_now):
         last_bar_date = trade.get("last_bar_date") or ""
         breakout_dt = datetime.strptime(breakout_date_str, "%Y-%m-%d").date()
 
-        # Ensure baseline defaults exist on older/manual records
         trade.setdefault("initial_stop", round(entry_price * (1.0 - sl_pct / 100.0), 2))
         trade.setdefault("active_stop", trade["initial_stop"])
         trade.setdefault("peak_price", entry_price)
@@ -368,7 +430,6 @@ def update_journal_trades(journal, tv_client, ist_now):
                 if is_after_breakout_day:
                     trade["days_held"] = int(trade.get("days_held", 0)) + 1
 
-                # Track open-trade MFE & MAE
                 if high_p > float(trade.get("peak_price", entry_price)):
                     trade["peak_price"] = round(high_p, 2)
                     trade["mfe_pct"] = round(((high_p - entry_price) / entry_price) * 100.0, 2)
@@ -379,7 +440,6 @@ def update_journal_trades(journal, tv_client, ist_now):
                     trade["mae_pct"] = round(((low_p - entry_price) / entry_price) * 100.0, 2)
                     trade["mae_date"] = bar_str
 
-                # Evaluate Daily Close against active stop entering today's session
                 active_stop = float(trade.get("active_stop", trade["initial_stop"]))
                 if close_p <= active_stop:
                     trade["exit_date"] = bar_str
@@ -400,7 +460,6 @@ def update_journal_trades(journal, tv_client, ist_now):
                         else "Initial SL (Daily Close)"
                     )
                 else:
-                    # Still open at EOD -> arm 2R breakeven & ratchet peak-drawdown trail for next session
                     if float(trade.get("mfe_pct", 0.0)) >= be_trigger_pct:
                         trade["hit_2r"] = True
                         trade["breakeven_armed"] = True
@@ -567,11 +626,9 @@ def maybe_generate_and_post_monthly_scorecard(journal, target_date, force=False)
     scorecards.sort(key=lambda s: s.get("month", ""))
     journal["monthly_scorecards"] = scorecards
 
-    # Only lock automatic dedupe on genuine scheduled month-end runs
     if not force:
         journal["meta"]["last_scorecard_month"] = month_key
 
-    # 1. Stocks Monthly Scorecard -> existing DISCORD_WEBHOOK channel
     stock_lines = [
         f"🏆 **MONTHLY STOCK BREAKOUT SCORECARD — {month_label}**",
         f"*Rules: -{STOCK_INITIAL_SL_PCT:g}% Initial SL (Daily Close) | +{STOCK_BE_TRIGGER_PCT:g}% BE | {STOCK_TRAIL_PCT:g}% Peak Trail*",
@@ -585,7 +642,6 @@ def maybe_generate_and_post_monthly_scorecard(journal, target_date, force=False)
     else:
         print("[-] DISCORD_WEBHOOK not configured for Monthly Stock Scorecard.")
 
-    # 2. Sectors Monthly Scorecard -> existing DISCORD_SECTOR_WEBHOOK channel
     sector_lines = [
         f"🏆 **MONTHLY SECTOR BREAKOUT SCORECARD — {month_label}**",
         f"*Rules: -{SECTOR_INITIAL_SL_PCT:g}% Initial SL (Daily Close) | +{SECTOR_BE_TRIGGER_PCT:g}% BE | {SECTOR_TRAIL_PCT:g}% Peak Trail*",
@@ -601,7 +657,7 @@ def maybe_generate_and_post_monthly_scorecard(journal, target_date, force=False)
 
     return True
 
-def sync_journal_to_gsheet(journal):
+def sync_journal_to_gsheet(journal, squeeze_radar=None):
     if not GSHEET_WEBHOOK_URL:
         print("[*] GSHEET_WEBHOOK_URL not configured. Skipping Google Sheets sync.")
         return
@@ -611,11 +667,17 @@ def sync_journal_to_gsheet(journal):
         "trades": journal.get("trades", []),
         "monthly_scorecards": journal.get("monthly_scorecards", [])
     }
+    if squeeze_radar is not None:
+        payload["squeeze_radar"] = squeeze_radar
 
     try:
         res = requests.post(GSHEET_WEBHOOK_URL, json=payload, timeout=25)
         if res.status_code in [200, 201, 204]:
-            print(f"[+] Synced {len(payload['trades'])} trade(s) and {len(payload['monthly_scorecards'])} scorecard(s) to Google Sheets.")
+            sq_msg = f" and {len(squeeze_radar)} active squeeze(s)" if squeeze_radar is not None else ""
+            print(
+                f"[+] Synced {len(payload['trades'])} trade(s), "
+                f"{len(payload['monthly_scorecards'])} scorecard(s){sq_msg} to Google Sheets."
+            )
         else:
             send_error_to_discord(
                 f"Google Sheets webhook returned {res.status_code}: {res.text[:500]}",
@@ -652,6 +714,15 @@ def run_manual_scorecard_mode(mode_name, today_date):
         journal["meta"]["last_updated"] = today_date.strftime("%Y-%m-%d")
         save_journal(journal)
         sync_journal_to_gsheet(journal)
+
+def run_sync_sheet_only(ist_now):
+    print("[*] Sync Sheet Only mode: pushing current watchlist.json & journal.json to Google Sheets...")
+    watchlist = load_watchlist()
+    history = load_alert_history()
+    journal = load_journal()
+    updated_str = ist_now.strftime("%Y-%m-%d %H:%M IST")
+    squeeze_rows = build_squeeze_radar_rows(watchlist, history, updated_str)
+    sync_journal_to_gsheet(journal, squeeze_radar=squeeze_rows)
 
 # ==============================================================================
 # SECTOR UNIVERSE (29 INDICES)
@@ -700,9 +771,10 @@ def save_watchlist(qualified_items):
 
         watchlist.append(item_data)
 
-    with open("watchlist.json", "w") as f:
+    with open(WATCHLIST_FILE, "w") as f:
         json.dump(watchlist, f, indent=4)
-    print(f"\n[+] Saved {len(watchlist)} squeeze candidate(s) to watchlist.json for watchdog.")
+    print(f"\n[+] Saved {len(watchlist)} squeeze candidate(s) to {WATCHLIST_FILE} for watchdog.")
+    return watchlist
 
 def automate_tv_login(page):
     if not TV_USERNAME or not TV_PASSWORD:
@@ -760,7 +832,6 @@ def capture_breakout_chart(page, tv_symbol, timeframe="1W"):
         except Exception:
             pass
 
-    # 5Y base + 2x zoom-out keeps multi-year peaks (e.g., 2021) framed alongside current price
     try:
         page.get_by_text("5Y", exact=True).click(timeout=3000)
         page.wait_for_timeout(1500)
@@ -778,7 +849,6 @@ def capture_breakout_chart(page, tv_symbol, timeframe="1W"):
             page.keyboard.press("Control+ArrowDown")
             page.wait_for_timeout(150)
 
-    # Center click for 1440x810 viewport before triggering native chart export
     page.mouse.click(720, 405)
     page.wait_for_timeout(1000)
     native_success = False
@@ -832,7 +902,6 @@ def send_alert_to_discord(tv_symbol, image_path, q):
             os.remove(image_path)
         return False
 
-    # <url> format: Suppresses the bulky embed preview and allows 1-click direct browser redirect
     formatted_symbol = tv_symbol.replace(":", "%3A")
     tv_link = f"<https://www.tradingview.com/chart/?symbol={formatted_symbol}&interval=1W>"
 
@@ -930,7 +999,6 @@ def send_daily_radar_to_discord(radar_items, item_type):
 
         lines.append(line)
 
-    # Auto-chunk if a big bull market puts 20+ items in the list (Discord 2000-char limit)
     chunks = []
     current_msg = header
     for line in lines:
@@ -1173,7 +1241,6 @@ def analyze_sector(idx, df, is_friday):
     age_years = (today - lh_idx.date()).days / 365.25
     distance_pct = ((lifetime_high - current_price) / lifetime_high) * 100.0
 
-    # 5.00% outer limit for multi-year squeezes
     if not (0.00 <= distance_pct <= 5.00): return None
 
     is_multi_year = (1.0 <= age_years <= 10.0) and not (df.loc[lh_idx:]["Close"] > lifetime_high).any()
@@ -1212,6 +1279,7 @@ def run_scan():
     ist_now = datetime.now(tz=IST)
     today_date = ist_now.date()
     today_str = today_date.strftime("%Y-%m-%d")
+    updated_str = ist_now.strftime("%Y-%m-%d %H:%M IST")
     month_key = today_date.strftime("%Y-%m")
     history = load_alert_history()
 
@@ -1226,8 +1294,6 @@ def run_scan():
     for c in stock_cands:
         try:
             ticker = yf.Ticker(tv_to_yf(c["tv_symbol"]))
-
-            # FIX: auto_adjust=False stops yfinance from adjusting historical peaks for dividend stocks
             df = ticker.history(period="max", auto_adjust=False)
 
             if df is not None and not df.empty:
@@ -1254,7 +1320,6 @@ def run_scan():
             except Exception:
                 pass
 
-    # Partition true squeeze candidates into Day 1 (Full Chart) vs Day 2+/Re-entry (Compact Radar)
     qualified_keys = set()
     new_full_alerts = []
     radar_stocks = []
@@ -1282,11 +1347,9 @@ def run_scan():
             last_seen = record.get("last_seen_date", "")
 
             if not was_active:
-                # Re-entered the 5% zone after dropping below it
                 days_in_zone = 1
                 is_reentry = True
             elif last_seen == today_str:
-                # Same-day manual re-run safeguard (do not double-count day)
                 days_in_zone = int(record.get("days_in_zone", 1))
                 is_reentry = bool(record.get("reentered_today", False))
             else:
@@ -1310,7 +1373,6 @@ def run_scan():
             else:
                 radar_sectors.append(q)
 
-    # Mark dropped-out symbols as inactive and prune expired inactive entries
     expired_keys = []
     for key, record in history.items():
         if key not in qualified_keys:
@@ -1326,7 +1388,6 @@ def run_scan():
     for key in expired_keys:
         del history[key]
 
-    # Split Friday momentum sectors into ordered tiers: Fresh ATH first, Near ATH (< 1%) second
     friday_fresh_ath = sorted(
         [q for q in friday_momentum_sectors if q.get("momentum_tier") == "FRESH_ATH"],
         key=lambda x: x["distance_pct"]
@@ -1349,7 +1410,6 @@ def run_scan():
     near_ath_chart_items = friday_near_ath if ENABLE_FRIDAY_NEAR_ATH_CHARTS else []
     total_chart_jobs = len(new_full_alerts) + len(near_ath_chart_items)
 
-    # Launch Playwright ONCE only if Day 1 squeezes or Friday Near-ATH charts need rendering
     if total_chart_jobs > 0:
         print(
             f"\n[!] Initializing Visual Engine for {len(new_full_alerts)} Day 1 squeeze(s) "
@@ -1369,7 +1429,6 @@ def run_scan():
 
             automate_tv_login(page)
 
-            # 1. Day 1 multi-year squeezes (full chart + recorded in alert_history.json)
             for q in new_full_alerts:
                 try:
                     screenshot_path = capture_breakout_chart(page, q['tv_symbol'], timeframe="1W")
@@ -1390,10 +1449,8 @@ def run_scan():
                     print(f"[-] Failed to generate or send chart for {q['symbol']}: {e}")
                     send_error_to_discord(error_trace, context=f"Chart Snapshot ({q['symbol']})")
 
-            # 2. Daily Squeeze Radar + Friday Fresh ATH text list (posted BEFORE Near-ATH charts)
             post_text_summaries()
 
-            # 3. Friday Near ATH (< 1%) sectors with native weekly charts (info-only, never tracked)
             for q in near_ath_chart_items:
                 try:
                     screenshot_path = capture_breakout_chart(page, q['tv_symbol'], timeframe="1W")
@@ -1408,29 +1465,32 @@ def run_scan():
         print("\n[*] No chart alerts needed today. Skipping Playwright visual engine.")
         post_text_summaries()
 
-    # 4. Always update watchlist.json and alert_history.json (true squeezes ONLY)
     if not all_qualified and not friday_momentum_sectors:
         print("\n0 Stocks and 0 Sectors met criteria today. Silent exit (no Discord post).")
 
-    save_watchlist(all_qualified)
+    watchlist = save_watchlist(all_qualified)
     save_alert_history(history)
+    squeeze_rows = build_squeeze_radar_rows(watchlist, history, updated_str)
 
-    # 5. Breakout Journal Engine: funnel tracking, daily EOD updates, Month-End Scorecards & Google Sheets sync
     if ENABLE_JOURNAL_ENGINE:
-        print("\n[Pass 3] Updating Breakout Performance Journal...")
+        print("\n[Pass 3] Updating Breakout Performance Journal & Squeeze Radar Sheet...")
         journal = load_journal()
         record_monthly_squeezes(journal, all_qualified, month_key)
         update_journal_trades(journal, tv, ist_now)
         maybe_generate_and_post_monthly_scorecard(journal, today_date)
         journal["meta"]["last_updated"] = today_str
         save_journal(journal)
-        sync_journal_to_gsheet(journal)
+        sync_journal_to_gsheet(journal, squeeze_radar=squeeze_rows)
 
 if __name__ == "__main__":
     try:
         ist_now = datetime.now(tz=IST)
         today_date = ist_now.date()
         today_str = today_date.strftime("%Y-%m-%d")
+
+        if RUN_MODE == "Sync Sheet Only (Squeeze Radar & Journal)":
+            run_sync_sheet_only(ist_now)
+            sys.exit(0)
 
         if RUN_MODE in [
             "Monthly Scorecard Only (Previous Month)",
@@ -1454,7 +1514,7 @@ if __name__ == "__main__":
         run_scan()
     except SystemExit:
         raise
-    except Exception as e:
+    except Exception:
         crit_err = traceback.format_exc()
         print("CRITICAL CRASH:\n", crit_err)
         send_error_to_discord(crit_err, context="Main Scanner Execution")
