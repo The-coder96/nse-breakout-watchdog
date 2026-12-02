@@ -85,6 +85,22 @@ def send_error_to_discord(error_msg, context="Watchdog"):
     except Exception as e:
         print(f"[-] Failed to push bug report to Discord: {e}")
 
+def to_crores_or_none(val):
+    if val is None:
+        return None
+    try:
+        return round(float(val) / 10_000_000.0, 2)
+    except (TypeError, ValueError):
+        return None
+
+def round_or_none(val, digits=2):
+    if val is None:
+        return None
+    try:
+        return round(float(val), digits)
+    except (TypeError, ValueError):
+        return None
+
 # ==============================================================================
 # 📅 INDIAN STOCK MARKET HOLIDAY INTERCEPTOR
 # ==============================================================================
@@ -196,10 +212,10 @@ def build_squeeze_radar_rows(watchlist_items, history, updated_str):
             "lh_date": item.get("lh_date", ""),
             "age_years": round(float(item.get("age_years", 0) or 0), 2),
             "first_alert_date": first_alert_date,
-            "total_revenue_cr": round(float(item.get("total_revenue", 0) or 0) / 10000000.0, 2) if is_stock else None,
-            "net_income_cr": round(float(item.get("net_income", 0) or 0) / 10000000.0, 2) if is_stock else None,
-            "ebitda_cr": round(float(item.get("ebitda", 0) or 0) / 10000000.0, 2) if is_stock else None,
-            "eps": round(float(item.get("eps", 0) or 0), 2) if is_stock else None,
+            "total_revenue_cr": to_crores_or_none(item.get("total_revenue")) if is_stock else None,
+            "net_income_cr": to_crores_or_none(item.get("net_income")) if is_stock else None,
+            "ebitda_cr": to_crores_or_none(item.get("ebitda")) if is_stock else None,
+            "eps": round_or_none(item.get("eps")) if is_stock else None,
             "tv_link": tv_link,
             "last_updated": updated_str
         })
@@ -330,10 +346,10 @@ def log_breakouts_to_journal(triggered_items, remaining_items):
         tv_link = f"https://www.tradingview.com/chart/?symbol={formatted_symbol}&interval=1W" if tv_symbol else ""
 
         is_stock = (item_type == "STOCK")
-        rev_cr = round(float(item.get("total_revenue", 0) or 0) / 10000000.0, 2) if is_stock else None
-        ni_cr = round(float(item.get("net_income", 0) or 0) / 10000000.0, 2) if is_stock else None
-        ebitda_cr = round(float(item.get("ebitda", 0) or 0) / 10000000.0, 2) if is_stock else None
-        eps_val = round(float(item.get("eps", 0) or 0), 2) if is_stock else None
+        rev_cr = to_crores_or_none(item.get("total_revenue")) if is_stock else None
+        ni_cr = to_crores_or_none(item.get("net_income")) if is_stock else None
+        ebitda_cr = to_crores_or_none(item.get("ebitda")) if is_stock else None
+        eps_val = round_or_none(item.get("eps")) if is_stock else None
 
         trade_entry = {
             "trade_id": f"BO-{ist_now.strftime('%Y%m%d')}-{symbol}",
