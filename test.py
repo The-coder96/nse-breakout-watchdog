@@ -1,10 +1,10 @@
 """
 UNIFIED BREAKOUT SCANNER (STOCKS & SECTORS) + HYBRID DISCORD ALERTS + JOURNAL ENGINE
 ==================================================================================
-1. Stocks: Multi-Year Breakout (2Y+ Age, <= 5% Gap, Verified Full Fundamentals).
+1. Stocks: Multi-Year Breakout (2Y+ Age, <= 5% Gap, Verified Aligned TTM Fundamentals).
 2. Sectors: 1-10Y Squeezes (Mon-Fri, <= 5% Gap) + Tight Friday ATH Scan (< 1% Gap).
 3. Hybrid Alerting:
-  - Day 1 (New Entry): Full Fundamentals + Crisp Native Playwright Weekly Chart.
+  - Day 1 (New Entry): Full TTM Fundamentals + Crisp Native Playwright Weekly Chart.
   - Day 2+ / Re-entry: Compact Daily Squeeze Radar (text-only, closest to ATH first).
   - Friday Fresh ATH: Compact text list posted first (info-only).
   - Friday Near ATH (< 1%): Full Native Weekly Charts posted second for visual
@@ -65,6 +65,7 @@ ENABLE_FRIDAY_NEAR_ATH_CHARTS = True  # True: attach native weekly charts for Fr
 FRIDAY_MOMENTUM_MAX_GAP_PCT = 1.0     # Strict < 1.0% cutoff for Friday Fresh/Near ATH sector scan
 ENABLE_HOLIDAY_INTERCEPTOR = True     # True: exit silently on weekends & NSE/BSE holidays | False: bypass for manual testing
 EXTRA_NSE_HOLIDAYS = set()            # Optional ad-hoc closures in "YYYY-MM-DD" format, e.g. {"2026-01-15"}
+USD_TO_INR_RATE = float(os.environ.get("USD_TO_INR_RATE", "84.0"))
 
 # ==============================================================================
 # JOURNAL & MECHANICAL EXIT RULES (OPTION B — EASY TO TUNE AFTER DATA BUILDS)
@@ -123,6 +124,44 @@ def send_error_to_discord(error_msg, context=""):
         requests.post(DISCORD_BUG_WEBHOOK, json={"content": discord_message}, timeout=10)
     except Exception as e:
         print(f"[-] Failed to push bug report to Discord: {e}")
+
+# ==============================================================================
+# FUNDAMENTAL HELPERS (TTM CURRENCY & NULL HANDLING)
+# ==============================================================================
+def to_inr_value(val, is_usd=False):
+    if val is None or val == -1:
+        return None
+    try:
+        num = float(val)
+    except (TypeError, ValueError):
+        return None
+    return num * USD_TO_INR_RATE if is_usd else num
+
+def to_crores_or_none(val):
+    if val is None:
+        return None
+    try:
+        return round(float(val) / 10_000_000.0, 2)
+    except (TypeError, ValueError):
+        return None
+
+def round_or_none(val, digits=2):
+    if val is None:
+        return None
+    try:
+        return round(float(val), digits)
+    except (TypeError, ValueError):
+        return None
+
+def format_crores(val):
+    if val is None:
+        return "N/A"
+    return f"₹{float(val) / 10_000_000.0:,.2f} Cr"
+
+def format_eps(val):
+    if val is None:
+        return "N/A"
+    return f"₹{float(val):,.2f}"
 
 # ==============================================================================
 # 📅 INDIAN STOCK MARKET HOLIDAY INTERCEPTOR & MONTH-END CHECK
@@ -236,10 +275,10 @@ def build_squeeze_radar_rows(watchlist_items, history, updated_str):
             "lh_date": item.get("lh_date", ""),
             "age_years": round(float(item.get("age_years", 0) or 0), 2),
             "first_alert_date": first_alert_date,
-            "total_revenue_cr": round(float(item.get("total_revenue", 0) or 0) / 10000000.0, 2) if is_stock else None,
-            "net_income_cr": round(float(item.get("net_income", 0) or 0) / 10000000.0, 2) if is_stock else None,
-            "ebitda_cr": round(float(item.get("ebitda", 0) or 0) / 10000000.0, 2) if is_stock else None,
-            "eps": round(float(item.get("eps", 0) or 0), 2) if is_stock else None,
+            "total_revenue_cr": to_crores_or_none(item.get("total_revenue")) if is_stock else None,
+            "net_income_cr": to_crores_or_none(item.get("net_income")) if is_stock else None,
+            "ebitda_cr": to_crores_or_none(item.get("ebitda")) if is_stock else None,
+            "eps": round_or_none(item.get("eps")) if is_stock else None,
             "tv_link": tv_link,
             "last_updated": updated_str
         })
@@ -764,10 +803,10 @@ def save_watchlist(qualified_items):
             "item_type": q["item_type"]
         }
         if q["item_type"] == "STOCK":
-            item_data["total_revenue"] = float(q.get("total_revenue", 0) or 0)
-            item_data["net_income"] = float(q.get("net_income", 0) or 0)
-            item_data["ebitda"] = float(q.get("ebitda", 0) or 0)
-            item_data["eps"] = round(float(q.get("eps", 0) or 0), 2)
+            item_data["total_revenue"] = float(q["total_revenue"]) if q.get("total_revenue") is not None else None
+            item_data["net_income"] = float(q["net_income"]) if q.get("net_income") is not None else None
+            item_data["ebitda"] = float(q["ebitda"]) if q.get("ebitda") is not None else None
+            item_data["eps"] = round_or_none(q.get("eps"))
 
         watchlist.append(item_data)
 
@@ -906,22 +945,17 @@ def send_alert_to_discord(tv_symbol, image_path, q):
     tv_link = f"<https://www.tradingview.com/chart/?symbol={formatted_symbol}&interval=1W>"
 
     if q["item_type"] == "STOCK":
-        rev_cr = q.get('total_revenue', 0) / 10000000
-        ni_cr = q.get('net_income', 0) / 10000000
-        ebitda_cr = q.get('ebitda', 0) / 10000000
-        eps_val = q.get('eps', 0)
-
         title = f"🚨 **MULTI-YEAR SQUEEZE DETECTED: {q['symbol']}**"
         body = (
             f"• Current Price: ₹{q['current_price']:.2f}\n"
             f"• Lifetime High: ₹{q['lifetime_high']:.2f} (Hit: {q['lh_date']})\n"
             f"• Ceiling Age: {q['age_years']:.2f} Y\n"
             f"• Squeeze Gap: {q['distance_pct']:.2f}%\n\n"
-            f"**VERIFIED FUNDAMENTALS (Latest)**\n"
-            f"• Total Revenue: ₹{rev_cr:,.2f} Cr\n"
-            f"• Net Income (PAT): ₹{ni_cr:,.2f} Cr\n"
-            f"• EBITDA: ₹{ebitda_cr:,.2f} Cr\n"
-            f"• EPS: ₹{eps_val:.2f}\n"
+            f"**VERIFIED FUNDAMENTALS (TTM)**\n"
+            f"• Total Revenue: {format_crores(q.get('total_revenue'))}\n"
+            f"• Net Income (PAT): {format_crores(q.get('net_income'))}\n"
+            f"• EBITDA: {format_crores(q.get('ebitda'))}\n"
+            f"• EPS: {format_eps(q.get('eps'))}\n"
         )
     else:
         title = f"🚨 **1-10 YEAR SECTOR SQUEEZE: {q['symbol']}**"
@@ -1145,23 +1179,25 @@ def fetch_tv_candidates(limit_size):
         "volume",
         "market_cap_basic",
         "High.All",
-        "total_revenue",
-        "net_income",
-        "ebitda",
-        "basic_eps_net_income"
+        "total_revenue_ttm",
+        "net_income_ttm",
+        "ebitda_ttm",
+        "earnings_per_share_basic_ttm",
+        "fundamental_currency_code"
     ]
     payload = {
         "markets": ["india"],
         "symbols": {"query": {"types": []}, "tickers": []},
         "options": {"lang": "en"},
+        "price_conversion": {"to_symbol": False},
         "columns": columns,
         "filter": [
             {"left": "exchange", "operation": "in_range", "right": ["NSE"]},
             {"left": "type", "operation": "in_range", "right": ["stock"]},
             {"left": "close", "operation": "greater", "right": 50},
             {"left": "volume", "operation": "greater", "right": 50000},
-            {"left": "net_income", "operation": "greater", "right": 0},
-            {"left": "total_revenue", "operation": "greater", "right": 100000000}
+            {"left": "net_income_ttm", "operation": "greater", "right": 0},
+            {"left": "total_revenue_ttm", "operation": "greater", "right": 0}
         ],
         "sort": {"sortBy": "market_cap_basic", "sortOrder": "desc"},
         "range": [0, limit_size]
@@ -1184,15 +1220,30 @@ def fetch_tv_candidates(limit_size):
             high_all = float(row.get("High.All") or 0)
             if "RR" in name or "INVIT" in name or name in ["NHIT", "VERTIS", "KRT", "EMBASSY"]:
                 continue
+
+            curr_code = str(row.get("fundamental_currency_code") or "INR").upper()
+            is_usd = (curr_code == "USD")
+
+            total_rev_inr = to_inr_value(row.get("total_revenue_ttm"), is_usd)
+            net_inc_inr = to_inr_value(row.get("net_income_ttm"), is_usd)
+            ebitda_inr = to_inr_value(row.get("ebitda_ttm"), is_usd)
+            eps_inr = to_inr_value(row.get("earnings_per_share_basic_ttm"), is_usd)
+
+            # Minimum ₹10 Cr TTM revenue & positive TTM net income (post currency normalization)
+            if total_rev_inr is None or total_rev_inr <= 100_000_000:
+                continue
+            if net_inc_inr is None or net_inc_inr <= 0:
+                continue
+
             if close > 0 and high_all > 0 and (((high_all - close) / high_all) * 100.0) <= 15.0:
                 candidates.append({
                     "tv_symbol": str(item.get("s") or ""),
                     "name": name,
                     "close": close,
-                    "total_revenue": float(row.get("total_revenue") or 0),
-                    "net_income": float(row.get("net_income") or 0),
-                    "ebitda": float(row.get("ebitda") or 0),
-                    "eps": float(row.get("basic_eps_net_income") or 0)
+                    "total_revenue": total_rev_inr,
+                    "net_income": net_inc_inr,
+                    "ebitda": ebitda_inr,
+                    "eps": eps_inr
                 })
         return candidates
     except Exception:
@@ -1223,10 +1274,10 @@ def analyze_stock(c, df):
         "lh_date": lh_idx.date().strftime("%d-%b-%Y"),
         "age_years": age_years,
         "distance_pct": distance_pct,
-        "total_revenue": c.get("total_revenue", 0),
-        "net_income": c.get("net_income", 0),
-        "ebitda": c.get("ebitda", 0),
-        "eps": c.get("eps", 0),
+        "total_revenue": c.get("total_revenue"),
+        "net_income": c.get("net_income"),
+        "ebitda": c.get("ebitda"),
+        "eps": c.get("eps"),
         "item_type": "STOCK"
     }
 
@@ -1289,7 +1340,7 @@ def run_scan():
         print(f"[-] Failed to initialize TradingView feed: {e}")
         tv = None
 
-    print("\n[Pass 1] Scanning Top 500 NSE stocks by Market Cap...")
+    print("\n[Pass 1] Scanning Top 500 NSE stocks by Market Cap (TTM Fundamentals)...")
     stock_cands = fetch_tv_candidates(500)
     for c in stock_cands:
         try:
