@@ -1,6 +1,6 @@
 {
     "meta": {
-        "last_updated": "2026-12-01",
+        "last_updated": "2026-12-02",
         "last_scorecard_month": null
     },
     "monthly_funnel": {
@@ -15,7 +15,8 @@
                 "NSE:HAL"
             ],
             "sector_squeezes": [
-                "NSE:CNX500"
+                "NSE:CNX500",
+                "BSE:SENSEX"
             ],
             "stock_breakouts": [],
             "sector_breakouts": []

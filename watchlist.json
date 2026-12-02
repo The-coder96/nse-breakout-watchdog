@@ -4,8 +4,8 @@
         "tv_symbol": "NSE:HAL",
         "yf_symbol": "HAL.NS",
         "target": 5674.75,
-        "current_price": 5410.0,
-        "distance_pct": 4.67,
+        "current_price": 5460.0,
+        "distance_pct": 3.78,
         "lh_date": "09-Jul-2024",
         "age_years": 2.4,
         "item_type": "STOCK",
@@ -15,12 +15,23 @@
         "eps": 136.3
     },
     {
+        "symbol": "SENSEX",
+        "tv_symbol": "BSE:SENSEX",
+        "yf_symbol": null,
+        "target": 86159.02,
+        "current_price": 83630.69,
+        "distance_pct": 2.93,
+        "lh_date": "01-Dec-2025",
+        "age_years": 1.0,
+        "item_type": "SECTOR"
+    },
+    {
         "symbol": "CNX500",
         "tv_symbol": "NSE:CNX500",
         "yf_symbol": null,
         "target": 24573.4,
-        "current_price": 24248.8,
-        "distance_pct": 1.32,
+        "current_price": 24054.3,
+        "distance_pct": 2.11,
         "lh_date": "27-Sep-2024",
         "age_years": 2.18,
         "item_type": "SECTOR"
