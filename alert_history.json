@@ -3,8 +3,8 @@
         "symbol": "CNX500",
         "item_type": "SECTOR",
         "first_alert_date": "2026-11-19",
-        "last_seen_date": "2026-12-03",
-        "days_in_zone": 11,
+        "last_seen_date": "2026-12-04",
+        "days_in_zone": 12,
         "active": true,
         "reentered_today": false,
         "ath_target": 24573.4
@@ -33,8 +33,8 @@
         "symbol": "HAL",
         "item_type": "STOCK",
         "first_alert_date": "2026-12-01",
-        "last_seen_date": "2026-12-03",
-        "days_in_zone": 3,
+        "last_seen_date": "2026-12-04",
+        "days_in_zone": 4,
         "active": true,
         "reentered_today": false,
         "ath_target": 5674.75
@@ -43,8 +43,8 @@
         "symbol": "SENSEX",
         "item_type": "SECTOR",
         "first_alert_date": "2026-12-02",
-        "last_seen_date": "2026-12-03",
-        "days_in_zone": 2,
+        "last_seen_date": "2026-12-04",
+        "days_in_zone": 3,
         "active": true,
         "reentered_today": false,
         "ath_target": 86159.02
