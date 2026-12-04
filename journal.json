@@ -5,9 +5,13 @@
     },
     "monthly_funnel": {
         "2026-11": {
-            "stock_squeezes": [],
+            "stock_squeezes": [
+                "NSE:ANGELONE"
+            ],
             "sector_squeezes": [],
-            "stock_breakouts": [],
+            "stock_breakouts": [
+                "NSE:ANGELONE"
+            ],
             "sector_breakouts": []
         },
         "2026-12": {
@@ -22,7 +26,56 @@
             "sector_breakouts": []
         }
     },
-    "trades": [],
+    "trades": [
+        {
+            "trade_id": "BO-20261130-ANGELONE",
+            "breakout_date": "2026-11-30",
+            "breakout_time_ist": "10:01",
+            "symbol": "ANGELONE",
+            "tv_symbol": "NSE:ANGELONE",
+            "yf_symbol": "ANGELONE.NS",
+            "item_type": "STOCK",
+            "breakout_price": 389.6,
+            "trigger_price": 391.8,
+            "lh_date": "09-Jan-2024",
+            "age_years": 2.89,
+            "total_revenue_cr": 5651.0,
+            "net_income_cr": 1155.0,
+            "ebitda_cr": 2249.0,
+            "eps": 12.67,
+            "current_price": 391.8,
+            "current_pct": 0.0,
+            "ret_1w_pct": null,
+            "ret_1m_pct": null,
+            "ret_3m_pct": null,
+            "ret_6m_pct": null,
+            "peak_price": 391.8,
+            "trough_price": 391.8,
+            "mfe_pct": 0.0,
+            "mfe_date": "2026-11-30",
+            "mae_pct": 0.0,
+            "mae_date": "2026-11-30",
+            "post_exit_high_price": 391.8,
+            "true_6m_peak_pct": 0.0,
+            "true_6m_peak_date": "2026-11-30",
+            "initial_stop_pct": 8.0,
+            "initial_stop": 360.46,
+            "active_stop": 360.46,
+            "breakeven_armed": false,
+            "hit_2r": false,
+            "status": "OPEN",
+            "exit_date": null,
+            "exit_price": null,
+            "exit_reason": null,
+            "realized_pct": null,
+            "r_multiple": null,
+            "days_held": 0,
+            "sessions_tracked": 0,
+            "last_bar_date": "",
+            "tracking_complete": false,
+            "tv_link": "https://www.tradingview.com/chart/?symbol=NSE%3AANGELONE&interval=1W"
+        }
+    ],
     "monthly_scorecards": [
         {
             "month": "2026-11",
