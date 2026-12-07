@@ -36,8 +36,7 @@ jobs:
 
       - name: Install Python Dependencies
         run: |
-          pip install yfinance requests "pandas<3" playwright exchange-calendars holidays
-          pip install --upgrade --no-cache-dir git+https://github.com/rongardF/tvdatafeed.git
+          pip install yfinance requests "pandas<3" playwright exchange-calendars holidays tradingview-datafeed
           if [ -f requirements.txt ]; then pip install -r requirements.txt; fi
 
       - name: Install Playwright Chromium Browser
