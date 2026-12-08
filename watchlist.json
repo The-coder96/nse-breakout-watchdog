@@ -45,10 +45,10 @@
         "tv_symbol": "NSE:CNX500",
         "yf_symbol": null,
         "target": 24573.4,
-        "current_price": 24271.35,
-        "distance_pct": 1.23,
+        "current_price": 24287.6,
+        "distance_pct": 1.16,
         "lh_date": "27-Sep-2024",
-        "age_years": 2.19,
+        "age_years": 2.2,
         "item_type": "SECTOR"
     }
 ]

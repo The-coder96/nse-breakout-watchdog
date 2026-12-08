@@ -1,6 +1,6 @@
 {
     "meta": {
-        "last_updated": "2026-12-07",
+        "last_updated": "2026-12-08",
         "last_scorecard_month": null
     },
     "monthly_funnel": {
@@ -44,8 +44,8 @@
             "net_income_cr": 1155.0,
             "ebitda_cr": 2249.0,
             "eps": 12.67,
-            "current_price": 384.5,
-            "current_pct": -1.86,
+            "current_price": 388.35,
+            "current_pct": -0.88,
             "ret_1w_pct": -1.86,
             "ret_1m_pct": null,
             "ret_3m_pct": null,
@@ -70,9 +70,9 @@
             "exit_reason": null,
             "realized_pct": null,
             "r_multiple": null,
-            "days_held": 5,
-            "sessions_tracked": 5,
-            "last_bar_date": "2026-12-07",
+            "days_held": 6,
+            "sessions_tracked": 6,
+            "last_bar_date": "2026-12-08",
             "tracking_complete": false,
             "tv_link": "https://www.tradingview.com/chart/?symbol=NSE%3AANGELONE&interval=1W"
         }
