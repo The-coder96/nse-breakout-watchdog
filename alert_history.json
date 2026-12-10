@@ -29,16 +29,6 @@
         "reentered_today": false,
         "ath_target": 13057.6
     },
-    "NSE:HAL": {
-        "symbol": "HAL",
-        "item_type": "STOCK",
-        "first_alert_date": "2026-12-01",
-        "last_seen_date": "2026-12-09",
-        "days_in_zone": 7,
-        "active": true,
-        "reentered_today": false,
-        "ath_target": 5674.75
-    },
     "BSE:SENSEX": {
         "symbol": "SENSEX",
         "item_type": "SECTOR",

@@ -1,6 +1,6 @@
 {
     "meta": {
-        "last_updated": "2026-12-09",
+        "last_updated": "2026-12-10",
         "last_scorecard_month": null
     },
     "monthly_funnel": {
@@ -24,7 +24,9 @@
                 "NSE:CNX500",
                 "BSE:SENSEX"
             ],
-            "stock_breakouts": [],
+            "stock_breakouts": [
+                "NSE:HAL"
+            ],
             "sector_breakouts": []
         }
     },
@@ -76,6 +78,54 @@
             "last_bar_date": "2026-12-09",
             "tracking_complete": false,
             "tv_link": "https://www.tradingview.com/chart/?symbol=NSE%3AANGELONE&interval=1W"
+        },
+        {
+            "trade_id": "BO-20261210-HAL",
+            "breakout_date": "2026-12-10",
+            "breakout_time_ist": "09:46",
+            "symbol": "HAL",
+            "tv_symbol": "NSE:HAL",
+            "yf_symbol": "HAL.NS",
+            "item_type": "STOCK",
+            "breakout_price": 5674.75,
+            "trigger_price": 5682.0,
+            "lh_date": "09-Jul-2024",
+            "age_years": 2.42,
+            "total_revenue_cr": 34769.62,
+            "net_income_cr": 9588.11,
+            "ebitda_cr": 9523.51,
+            "eps": 143.37,
+            "current_price": 5682.0,
+            "current_pct": 0.0,
+            "ret_1w_pct": null,
+            "ret_1m_pct": null,
+            "ret_3m_pct": null,
+            "ret_6m_pct": null,
+            "peak_price": 5682.0,
+            "trough_price": 5682.0,
+            "mfe_pct": 0.0,
+            "mfe_date": "2026-12-10",
+            "mae_pct": 0.0,
+            "mae_date": "2026-12-10",
+            "post_exit_high_price": 5682.0,
+            "true_6m_peak_pct": 0.0,
+            "true_6m_peak_date": "2026-12-10",
+            "initial_stop_pct": 8.0,
+            "initial_stop": 5227.44,
+            "active_stop": 5227.44,
+            "breakeven_armed": false,
+            "hit_2r": false,
+            "status": "OPEN",
+            "exit_date": null,
+            "exit_price": null,
+            "exit_reason": null,
+            "realized_pct": null,
+            "r_multiple": null,
+            "days_held": 0,
+            "sessions_tracked": 0,
+            "last_bar_date": "",
+            "tracking_complete": false,
+            "tv_link": "https://www.tradingview.com/chart/?symbol=NSE%3AHAL&interval=1W"
         }
     ],
     "monthly_scorecards": [
