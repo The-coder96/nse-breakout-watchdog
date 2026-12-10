@@ -3,8 +3,8 @@
         "symbol": "CNX500",
         "item_type": "SECTOR",
         "first_alert_date": "2026-11-19",
-        "last_seen_date": "2026-12-09",
-        "days_in_zone": 15,
+        "last_seen_date": "2026-12-10",
+        "days_in_zone": 16,
         "active": true,
         "reentered_today": false,
         "ath_target": 24573.4
@@ -15,8 +15,8 @@
         "first_alert_date": "2026-11-23",
         "last_seen_date": "2026-12-09",
         "days_in_zone": 1,
-        "active": true,
-        "reentered_today": true,
+        "active": false,
+        "reentered_today": false,
         "ath_target": 2122.75
     },
     "NSE:CNXCONSUMPTION": {
@@ -33,8 +33,8 @@
         "symbol": "SENSEX",
         "item_type": "SECTOR",
         "first_alert_date": "2026-12-02",
-        "last_seen_date": "2026-12-09",
-        "days_in_zone": 6,
+        "last_seen_date": "2026-12-10",
+        "days_in_zone": 7,
         "active": true,
         "reentered_today": false,
         "ath_target": 86159.02
