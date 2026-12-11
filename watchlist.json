@@ -4,8 +4,8 @@
         "tv_symbol": "BSE:SENSEX",
         "yf_symbol": null,
         "target": 86159.02,
-        "current_price": 83771.14,
-        "distance_pct": 2.77,
+        "current_price": 83740.61,
+        "distance_pct": 2.81,
         "lh_date": "01-Dec-2025",
         "age_years": 1.02,
         "item_type": "SECTOR"
@@ -15,8 +15,8 @@
         "tv_symbol": "NSE:CNX500",
         "yf_symbol": null,
         "target": 24573.4,
-        "current_price": 24046.65,
-        "distance_pct": 2.14,
+        "current_price": 24029.15,
+        "distance_pct": 2.21,
         "lh_date": "27-Sep-2024",
         "age_years": 2.2,
         "item_type": "SECTOR"
