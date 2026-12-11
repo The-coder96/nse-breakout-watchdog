@@ -1,6 +1,6 @@
 {
     "meta": {
-        "last_updated": "2026-12-10",
+        "last_updated": "2026-12-11",
         "last_scorecard_month": null
     },
     "monthly_funnel": {
@@ -18,11 +18,13 @@
             "stock_squeezes": [
                 "NSE:HAL",
                 "NSE:INDGN",
-                "NSE:LALPATHLAB"
+                "NSE:LALPATHLAB",
+                "NSE:PIDILITIND"
             ],
             "sector_squeezes": [
                 "NSE:CNX500",
-                "BSE:SENSEX"
+                "BSE:SENSEX",
+                "NSE:CNXCONSUMPTION"
             ],
             "stock_breakouts": [
                 "NSE:HAL"
@@ -47,8 +49,8 @@
             "net_income_cr": 1155.0,
             "ebitda_cr": 2249.0,
             "eps": 12.67,
-            "current_price": 386.5,
-            "current_pct": -1.35,
+            "current_price": 387.7,
+            "current_pct": -1.05,
             "ret_1w_pct": -1.86,
             "ret_1m_pct": null,
             "ret_3m_pct": null,
@@ -73,9 +75,9 @@
             "exit_reason": null,
             "realized_pct": null,
             "r_multiple": null,
-            "days_held": 8,
-            "sessions_tracked": 8,
-            "last_bar_date": "2026-12-10",
+            "days_held": 9,
+            "sessions_tracked": 9,
+            "last_bar_date": "2026-12-11",
             "tracking_complete": false,
             "tv_link": "https://www.tradingview.com/chart/?symbol=NSE%3AANGELONE&interval=1W"
         },
@@ -95,18 +97,18 @@
             "net_income_cr": 9588.11,
             "ebitda_cr": 9523.51,
             "eps": 143.37,
-            "current_price": 5475.0,
-            "current_pct": -3.64,
+            "current_price": 5484.5,
+            "current_pct": -3.48,
             "ret_1w_pct": null,
             "ret_1m_pct": null,
             "ret_3m_pct": null,
             "ret_6m_pct": null,
             "peak_price": 5696.0,
-            "trough_price": 5450.0,
+            "trough_price": 5425.0,
             "mfe_pct": 0.25,
             "mfe_date": "2026-12-10",
-            "mae_pct": -4.08,
-            "mae_date": "2026-12-10",
+            "mae_pct": -4.52,
+            "mae_date": "2026-12-11",
             "post_exit_high_price": 5696.0,
             "true_6m_peak_pct": 0.25,
             "true_6m_peak_date": "2026-12-10",
@@ -121,9 +123,9 @@
             "exit_reason": null,
             "realized_pct": null,
             "r_multiple": null,
-            "days_held": 0,
-            "sessions_tracked": 0,
-            "last_bar_date": "2026-12-10",
+            "days_held": 1,
+            "sessions_tracked": 1,
+            "last_bar_date": "2026-12-11",
             "tracking_complete": false,
             "tv_link": "https://www.tradingview.com/chart/?symbol=NSE%3AHAL&interval=1W"
         }

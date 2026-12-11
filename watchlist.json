@@ -1,13 +1,28 @@
 [
     {
+        "symbol": "PIDILITIND",
+        "tv_symbol": "NSE:PIDILITIND",
+        "yf_symbol": "PIDILITIND.NS",
+        "target": 1707.5,
+        "current_price": 1638.0,
+        "distance_pct": 4.07,
+        "lh_date": "30-Sep-2024",
+        "age_years": 2.2,
+        "item_type": "STOCK",
+        "total_revenue": 161424300000.0,
+        "net_income": 26842200000.0,
+        "ebitda": 38213800000.0,
+        "eps": 26.37
+    },
+    {
         "symbol": "SENSEX",
         "tv_symbol": "BSE:SENSEX",
         "yf_symbol": null,
         "target": 86159.02,
-        "current_price": 84623.56,
-        "distance_pct": 1.78,
+        "current_price": 84605.19,
+        "distance_pct": 1.8,
         "lh_date": "01-Dec-2025",
-        "age_years": 1.02,
+        "age_years": 1.03,
         "item_type": "SECTOR"
     },
     {
@@ -15,8 +30,19 @@
         "tv_symbol": "NSE:CNX500",
         "yf_symbol": null,
         "target": 24573.4,
-        "current_price": 24239.9,
-        "distance_pct": 1.36,
+        "current_price": 24227.25,
+        "distance_pct": 1.41,
+        "lh_date": "27-Sep-2024",
+        "age_years": 2.2,
+        "item_type": "SECTOR"
+    },
+    {
+        "symbol": "CNXCONSUMPTION",
+        "tv_symbol": "NSE:CNXCONSUMPTION",
+        "yf_symbol": null,
+        "target": 13057.6,
+        "current_price": 12434.55,
+        "distance_pct": 4.77,
         "lh_date": "27-Sep-2024",
         "age_years": 2.2,
         "item_type": "SECTOR"
