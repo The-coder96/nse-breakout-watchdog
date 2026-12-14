@@ -15,12 +15,27 @@
         "eps": 26.37
     },
     {
+        "symbol": "INDGN",
+        "tv_symbol": "NSE:INDGN",
+        "yf_symbol": "INDGN.NS",
+        "target": 736.3,
+        "current_price": 700.25,
+        "distance_pct": 4.9,
+        "lh_date": "01-Oct-2024",
+        "age_years": 2.2,
+        "item_type": "STOCK",
+        "total_revenue": 41309000000.0,
+        "net_income": 4111000000.0,
+        "ebitda": 6830000000.0,
+        "eps": 17.11
+    },
+    {
         "symbol": "SENSEX",
         "tv_symbol": "BSE:SENSEX",
         "yf_symbol": null,
         "target": 86159.02,
-        "current_price": 84373.24,
-        "distance_pct": 2.07,
+        "current_price": 84350.42,
+        "distance_pct": 2.1,
         "lh_date": "01-Dec-2025",
         "age_years": 1.03,
         "item_type": "SECTOR"
@@ -30,21 +45,10 @@
         "tv_symbol": "NSE:CNX500",
         "yf_symbol": null,
         "target": 24573.4,
-        "current_price": 24182.3,
-        "distance_pct": 1.59,
+        "current_price": 24223.1,
+        "distance_pct": 1.43,
         "lh_date": "27-Sep-2024",
-        "age_years": 2.2,
-        "item_type": "SECTOR"
-    },
-    {
-        "symbol": "CNXCONSUMPTION",
-        "tv_symbol": "NSE:CNXCONSUMPTION",
-        "yf_symbol": null,
-        "target": 13057.6,
-        "current_price": 12371.2,
-        "distance_pct": 5.26,
-        "lh_date": "27-Sep-2024",
-        "age_years": 2.2,
+        "age_years": 2.21,
         "item_type": "SECTOR"
     }
 ]
