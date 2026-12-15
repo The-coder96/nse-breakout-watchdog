@@ -3,8 +3,8 @@
         "symbol": "CNX500",
         "item_type": "SECTOR",
         "first_alert_date": "2026-11-19",
-        "last_seen_date": "2026-12-14",
-        "days_in_zone": 18,
+        "last_seen_date": "2026-12-15",
+        "days_in_zone": 19,
         "active": true,
         "reentered_today": false,
         "ath_target": 24573.4
@@ -13,28 +13,28 @@
         "symbol": "LALPATHLAB",
         "item_type": "STOCK",
         "first_alert_date": "2026-11-23",
-        "last_seen_date": "2026-12-09",
+        "last_seen_date": "2026-12-15",
         "days_in_zone": 1,
-        "active": false,
-        "reentered_today": false,
+        "active": true,
+        "reentered_today": true,
         "ath_target": 2122.75
     },
     "NSE:CNXCONSUMPTION": {
         "symbol": "CNXCONSUMPTION",
         "item_type": "SECTOR",
         "first_alert_date": "2026-11-25",
-        "last_seen_date": "2026-12-11",
+        "last_seen_date": "2026-12-15",
         "days_in_zone": 1,
-        "active": false,
-        "reentered_today": false,
+        "active": true,
+        "reentered_today": true,
         "ath_target": 13057.6
     },
     "BSE:SENSEX": {
         "symbol": "SENSEX",
         "item_type": "SECTOR",
         "first_alert_date": "2026-12-02",
-        "last_seen_date": "2026-12-14",
-        "days_in_zone": 9,
+        "last_seen_date": "2026-12-15",
+        "days_in_zone": 10,
         "active": true,
         "reentered_today": false,
         "ath_target": 86159.02
@@ -43,20 +43,30 @@
         "symbol": "INDGN",
         "item_type": "STOCK",
         "first_alert_date": "2026-12-07",
-        "last_seen_date": "2026-12-14",
-        "days_in_zone": 1,
+        "last_seen_date": "2026-12-15",
+        "days_in_zone": 2,
         "active": true,
-        "reentered_today": true,
+        "reentered_today": false,
         "ath_target": 736.3
     },
     "NSE:PIDILITIND": {
         "symbol": "PIDILITIND",
         "item_type": "STOCK",
         "first_alert_date": "2026-12-11",
-        "last_seen_date": "2026-12-14",
-        "days_in_zone": 2,
+        "last_seen_date": "2026-12-15",
+        "days_in_zone": 3,
         "active": true,
         "reentered_today": false,
         "ath_target": 1707.5
+    },
+    "NSE:ZYDUSLIFE": {
+        "symbol": "ZYDUSLIFE",
+        "item_type": "STOCK",
+        "first_alert_date": "2026-12-15",
+        "last_seen_date": "2026-12-15",
+        "days_in_zone": 1,
+        "active": true,
+        "reentered_today": false,
+        "ath_target": 1324.3
     }
 }
