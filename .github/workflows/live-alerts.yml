@@ -59,8 +59,10 @@ jobs:
                 exit 0
               fi
               git rebase --abort 2>/dev/null || true
-              echo "⚠️ Push failed (transient GitHub error). Retrying in $((attempt * 5))s..."
-              sleep $((attempt * 5))
+              if [ "$attempt" -lt 5 ]; then
+                echo "⚠️ Push failed (transient GitHub error). Retrying in $((attempt * 5))s..."
+                sleep $((attempt * 5))
+              fi
             done
             echo "❌ Push failed after 5 attempts."
             exit 1
