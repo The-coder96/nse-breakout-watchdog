@@ -52,8 +52,18 @@ jobs:
             echo "No changes to watchlist, alert history, or journal. Skipping commit and push."
           else
             git commit -m "Watchdog: Update watchlist, alert history, and journal after checks"
-            git pull --rebase origin main
-            git push
+            for attempt in 1 2 3 4 5; do
+              echo "Push attempt $attempt/5..."
+              if git pull --rebase origin main && git push origin main; then
+                echo "✅ Push succeeded on attempt $attempt."
+                exit 0
+              fi
+              git rebase --abort 2>/dev/null || true
+              echo "⚠️ Push failed (transient GitHub error). Retrying in $((attempt * 5))s..."
+              sleep $((attempt * 5))
+            done
+            echo "❌ Push failed after 5 attempts."
+            exit 1
           fi
 
       - name: Notify Discord on Workflow Failure
