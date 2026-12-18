@@ -702,15 +702,18 @@ def main():
 
         clear_from_alert_history([item.get("tv_symbol") for item, _ in triggered_items if item.get("tv_symbol")])
 
-    # Save updated watchlist first, then sync Breakout_Journal + Squeeze_Radar together
-    try:
-        with open(WATCHLIST_FILE, "w") as f:
-            json.dump(remaining_items, f, indent=4)
-    except Exception:
-        send_error_to_discord(traceback.format_exc(), context="Saving watchlist.json")
+    # Only rewrite watchlist.json when a breakout actually triggers
+    if triggered_items:
+        try:
+            with open(WATCHLIST_FILE, "w") as f:
+                json.dump(remaining_items, f, indent=4)
+        except Exception:
+            send_error_to_discord(traceback.format_exc(), context="Saving watchlist.json")
 
-    if triggered_items and ENABLE_JOURNAL_ENGINE:
-        log_breakouts_to_journal(triggered_items, remaining_items)
+        if ENABLE_JOURNAL_ENGINE:
+            log_breakouts_to_journal(triggered_items, remaining_items)
+    else:
+        print("[*] No breakouts triggered. Skipping watchlist.json rewrite.")
 
 if __name__ == "__main__":
     try:
