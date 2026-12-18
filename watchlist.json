@@ -19,8 +19,8 @@
         "tv_symbol": "BSE:SENSEX",
         "yf_symbol": null,
         "target": 86159.02,
-        "current_price": 83527.41,
-        "distance_pct": 3.05,
+        "current_price": 83586.55,
+        "distance_pct": 2.99,
         "lh_date": "01-Dec-2025",
         "age_years": 1.04,
         "item_type": "SECTOR"
