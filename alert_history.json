@@ -3,8 +3,8 @@
         "symbol": "CNX500",
         "item_type": "SECTOR",
         "first_alert_date": "2026-11-19",
-        "last_seen_date": "2026-12-17",
-        "days_in_zone": 21,
+        "last_seen_date": "2026-12-18",
+        "days_in_zone": 22,
         "active": true,
         "reentered_today": false,
         "ath_target": 24573.4
@@ -25,16 +25,16 @@
         "first_alert_date": "2026-11-25",
         "last_seen_date": "2026-12-17",
         "days_in_zone": 1,
-        "active": true,
-        "reentered_today": true,
+        "active": false,
+        "reentered_today": false,
         "ath_target": 13057.6
     },
     "BSE:SENSEX": {
         "symbol": "SENSEX",
         "item_type": "SECTOR",
         "first_alert_date": "2026-12-02",
-        "last_seen_date": "2026-12-17",
-        "days_in_zone": 12,
+        "last_seen_date": "2026-12-18",
+        "days_in_zone": 13,
         "active": true,
         "reentered_today": false,
         "ath_target": 86159.02
@@ -43,10 +43,10 @@
         "symbol": "INDGN",
         "item_type": "STOCK",
         "first_alert_date": "2026-12-07",
-        "last_seen_date": "2026-12-17",
-        "days_in_zone": 1,
+        "last_seen_date": "2026-12-18",
+        "days_in_zone": 2,
         "active": true,
-        "reentered_today": true,
+        "reentered_today": false,
         "ath_target": 736.3
     },
     "NSE:PIDILITIND": {
