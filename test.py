@@ -10,12 +10,12 @@ UNIFIED BREAKOUT SCANNER (STOCKS & SECTORS) + HYBRID DISCORD ALERTS + JOURNAL EN
   - Friday Near ATH (< 1%): Full Native Weekly Charts posted second for visual
     price-action review (info-only, NEVER added to watchlist.json or alert_history.json).
 4. Performance Journal, Squeeze Radar Tab & Monthly Scorecard:
-  - Updates confirmed live breakouts in journal.json every evening (Option B trailing
+- Updates confirmed live breakouts in journal.json every evening (Option B trailing
     engine + 6-month / 120-session post-exit peak & horizon observer).
-  - Tracks monthly Squeeze-to-Breakout conversion ratio.
-  - Syncs Breakout_Journal, Monthly_Scorecard, and active <= 5% Squeeze_Radar
+- Tracks monthly Squeeze-to-Breakout conversion ratio.
+- Syncs Breakout_Journal, Monthly_Scorecard, and active <= 5% Squeeze_Radar
     to Google Sheets (via GSHEET_WEBHOOK_URL).
-  - Posts separate Monthly Strategy Scorecards to existing Stock & Sector Discord
+- Posts separate Monthly Strategy Scorecards to existing Stock & Sector Discord
     webhooks on the last calendar day of every month (even on weekends/holidays),
     or standalone via GitHub Actions dropdown (RUN_MODE).
 5. Holiday Shield: Silent exit on weekends & Indian market holidays (XBOM calendar),
@@ -31,6 +31,7 @@ import sys
 import json
 import warnings
 import traceback
+from io import StringIO
 import requests
 from datetime import datetime, timedelta, timezone
 import pandas as pd
@@ -96,6 +97,134 @@ GSHEET_WEBHOOK_URL = os.environ.get("GSHEET_WEBHOOK_URL", "").strip()
 TV_USERNAME = os.environ.get("TV_USERNAME")
 TV_PASSWORD = os.environ.get("TV_PASSWORD")
 RUN_MODE = os.environ.get("RUN_MODE", "Normal Evening Scan").strip()
+
+# ==============================================================================
+# NSE & TRADINGVIEW SECTOR BADGE MAPPING
+# ==============================================================================
+NSE_INDUSTRY_MAP = {
+    "automobile and auto components": "Auto",
+    "capital goods": "Cap Goods",
+    "chemicals": "Chemicals",
+    "construction": "Infra",
+    "construction materials": "Cement",
+    "consumer durables": "Cons Durables",
+    "consumer services": "Cons Services",
+    "diversified": "Diversified",
+    "fast moving consumer goods": "FMCG",
+    "financial services": "Finance",
+    "forest materials": "Forest",
+    "healthcare": "Pharma",
+    "information technology": "IT",
+    "media entertainment & publication": "Media",
+    "metals & mining": "Metals",
+    "oil gas & consumable fuels": "Oil & Gas",
+    "power": "Power",
+    "realty": "Realty",
+    "services": "Services",
+    "telecommunication": "Telecom",
+    "textiles": "Textiles",
+    "utilities": "Utilities"
+}
+
+TV_SECTOR_MAP = {
+    "finance": "Finance",
+    "health technology": "Pharma",
+    "health services": "Pharma",
+    "technology services": "IT",
+    "electronic technology": "Cap Goods",
+    "producer manufacturing": "Cap Goods",
+    "consumer non-durables": "FMCG",
+    "consumer durables": "Cons Durables",
+    "consumer services": "Cons Services",
+    "process industries": "Chemicals",
+    "non-energy minerals": "Metals",
+    "energy minerals": "Oil & Gas",
+    "utilities": "Power",
+    "industrial services": "Infra",
+    "commercial services": "Services",
+    "transportation": "Services",
+    "distribution services": "Services",
+    "communications": "Telecom",
+    "retail trade": "Retail",
+    "miscellaneous": "Diversified"
+}
+
+def fetch_nse_sector_map():
+    urls = [
+        "https://www.niftyindices.com/IndexConstituent/ind_nifty500list.csv",
+        "https://archives.nseindia.com/content/indices/ind_nifty500list.csv"
+    ]
+    headers = {
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
+        "Accept": "text/csv,text/plain,*/*"
+    }
+    for url in urls:
+        try:
+            res = requests.get(url, headers=headers, timeout=10)
+            if res.status_code == 200 and "Symbol" in res.text:
+                df = pd.read_csv(StringIO(res.text))
+                cols = {c.strip().lower(): c for c in df.columns}
+                sym_col = cols.get("symbol")
+                ind_col = cols.get("industry")
+                if sym_col and ind_col:
+                    sector_map = {}
+                    for _, row in df.iterrows():
+                        sym = str(row[sym_col]).strip().upper()
+                        ind = str(row[ind_col]).strip()
+                        if sym and ind and ind.lower() != "nan":
+                            sector_map[sym] = ind
+                    if sector_map:
+                        print(f"[+] Loaded NSE sector mapping for {len(sector_map)} stocks.")
+                        return sector_map
+        except Exception:
+            continue
+    print("[*] NSE CSV unavailable; using TradingView sector/industry fallback.")
+    return {}
+
+def resolve_stock_sector(symbol, tv_sector, tv_industry, nse_sector_map):
+    sym_key = str(symbol or "").strip().upper()
+    nse_ind = nse_sector_map.get(sym_key)
+    if nse_ind:
+        return NSE_INDUSTRY_MAP.get(nse_ind.lower(), nse_ind)
+
+    ind_low = str(tv_industry or "").strip().lower()
+    sec_raw = str(tv_sector or "").strip()
+    sec_low = sec_raw.lower()
+
+    if any(k in ind_low for k in ("pharma", "hospital", "medical", "health", "biotech")):
+        return "Pharma"
+    if any(k in ind_low for k in ("auto", "motor vehicle", "truck", "tire", "tyre")):
+        return "Auto"
+    if any(k in ind_low for k in ("software", "information technology", "it service", "internet")):
+        return "IT"
+    if any(k in ind_low for k in ("chemical", "fertiliz", "agrochem")):
+        return "Chemicals"
+    if any(k in ind_low for k in ("cement", "construction material")):
+        return "Cement"
+    if any(k in ind_low for k in ("aerospace", "defense", "defence")):
+        return "Defence"
+    if any(k in ind_low for k in ("bank", "financ", "insurance", "broking", "investment")):
+        return "Finance"
+    if any(k in ind_low for k in ("steel", "metal", "mining", "aluminum", "copper")):
+        return "Metals"
+    if any(k in ind_low for k in ("oil", "gas", "petroleum", "refin", "coal")):
+        return "Oil & Gas"
+    if any(k in ind_low for k in ("power", "electric util", "renewable")):
+        return "Power"
+    if any(k in ind_low for k in ("real estate", "reit")):
+        return "Realty"
+    if any(k in ind_low for k in ("telecom", "wireless")):
+        return "Telecom"
+    if any(k in ind_low for k in ("textile", "apparel", "footwear")):
+        return "Textiles"
+    if any(k in ind_low for k in ("media", "broadcast", "publishing", "entertain")):
+        return "Media"
+    if any(k in ind_low for k in ("engineering", "construction")):
+        return "Infra"
+
+    if sec_low in TV_SECTOR_MAP:
+        return TV_SECTOR_MAP[sec_low]
+    return sec_raw
 
 # ==============================================================================
 # 🚨 DISCORD UNIVERSAL ERROR REPORTER
@@ -803,6 +932,7 @@ def save_watchlist(qualified_items):
             "item_type": q["item_type"]
         }
         if q["item_type"] == "STOCK":
+            item_data["sector"] = q.get("sector") or ""
             item_data["total_revenue"] = float(q["total_revenue"]) if q.get("total_revenue") is not None else None
             item_data["net_income"] = float(q["net_income"]) if q.get("net_income") is not None else None
             item_data["ebitda"] = float(q["ebitda"]) if q.get("ebitda") is not None else None
@@ -945,7 +1075,9 @@ def send_alert_to_discord(tv_symbol, image_path, q):
     tv_link = f"<https://www.tradingview.com/chart/?symbol={formatted_symbol}&interval=1W>"
 
     if q["item_type"] == "STOCK":
-        title = f"🚨 **MULTI-YEAR SQUEEZE DETECTED: {q['symbol']}**"
+        sector_name = str(q.get("sector") or "").strip()
+        sector_badge = f" `[{sector_name}]`" if sector_name else ""
+        title = f"🚨 **MULTI-YEAR SQUEEZE DETECTED: {q['symbol']}**{sector_badge}"
         body = (
             f"• Current Price: ₹{q['current_price']:.2f}\n"
             f"• Lifetime High: ₹{q['lifetime_high']:.2f} (Hit: {q['lh_date']})\n"
@@ -1018,6 +1150,9 @@ def send_daily_radar_to_discord(radar_items, item_type):
         else:
             name_str = f"**{q['symbol']}**"
 
+        sector_name = str(q.get("sector") or "").strip()
+        sector_badge = f" `[{sector_name}]`" if (item_type == "STOCK" and sector_name) else ""
+
         if item_type == "STOCK":
             price_str = f"₹{q['current_price']:,.2f}"
             ath_str = f"₹{q['lifetime_high']:,.2f}"
@@ -1026,10 +1161,10 @@ def send_daily_radar_to_discord(radar_items, item_type):
             ath_str = f"{q['lifetime_high']:,.2f}"
 
         if q.get("is_reentry"):
-            line = f"{idx}. {name_str} — {price_str} | **{q['distance_pct']:.2f}% away** *(Re-entered)* | ATH: {ath_str}"
+            line = f"{idx}. {name_str}{sector_badge} — {price_str} | **{q['distance_pct']:.2f}% away** *(Re-entered)* | ATH: {ath_str}"
         else:
             day_num = q.get("days_in_zone", 2)
-            line = f"{idx}. {name_str} — {price_str} | **{q['distance_pct']:.2f}% away** | ATH: {ath_str} | Day {day_num}"
+            line = f"{idx}. {name_str}{sector_badge} — {price_str} | **{q['distance_pct']:.2f}% away** | ATH: {ath_str} | Day {day_num}"
 
         lines.append(line)
 
@@ -1172,6 +1307,7 @@ def tv_to_yf(tv_symbol):
     return f"{tv_symbol.split(':')[-1].strip().replace('_', '-')}.NS"
 
 def fetch_tv_candidates(limit_size):
+    nse_sector_map = fetch_nse_sector_map()
     url = "https://scanner.tradingview.com/india/scan"
     columns = [
         "name",
@@ -1183,7 +1319,9 @@ def fetch_tv_candidates(limit_size):
         "net_income_ttm",
         "ebitda_ttm",
         "earnings_per_share_basic_ttm",
-        "fundamental_currency_code"
+        "fundamental_currency_code",
+        "sector",
+        "industry"
     ]
     payload = {
         "markets": ["india"],
@@ -1239,6 +1377,7 @@ def fetch_tv_candidates(limit_size):
                 candidates.append({
                     "tv_symbol": str(item.get("s") or ""),
                     "name": name,
+                    "sector": resolve_stock_sector(name, row.get("sector"), row.get("industry"), nse_sector_map),
                     "close": close,
                     "total_revenue": total_rev_inr,
                     "net_income": net_inc_inr,
@@ -1269,6 +1408,7 @@ def analyze_stock(c, df):
     return {
         "symbol": c["name"],
         "tv_symbol": c["tv_symbol"],
+        "sector": c.get("sector", ""),
         "current_price": current_price,
         "lifetime_high": lifetime_high,
         "lh_date": lh_idx.date().strftime("%d-%b-%Y"),
