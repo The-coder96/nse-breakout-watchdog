@@ -559,7 +559,9 @@ def send_alert(item, live_price, image_path=None):
             f"• Status: Active Intraday Breakout\n"
         )
     else:
-        title = f"🚨 **LIVE STOCK BREAKOUT TRIGGERED: {symbol}**"
+        sector_name = str(item.get("sector") or "").strip()
+        sector_badge = f" `[{sector_name}]`" if sector_name else ""
+        title = f"🚨 **LIVE STOCK BREAKOUT TRIGGERED: {symbol}**{sector_badge}"
         body = (
             f"• Current Price: ₹{live_price:.2f}\n"
             f"• Breakout Target (Lifetime High): ₹{target:.2f}\n"
