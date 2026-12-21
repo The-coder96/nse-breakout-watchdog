@@ -25,7 +25,7 @@ jobs:
 
       - name: Install Dependencies
         run: |
-          pip install yfinance requests "pandas<3" playwright exchange-calendars holidays tradingview-datafeed
+          pip install yfinance requests "pandas<3" playwright exchange-calendars holidays websocket-client
 
       - name: Install Playwright Chromium Browser
         run: |
