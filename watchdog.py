@@ -10,10 +10,13 @@ If a Stock OR Sector crosses its multi-year ATH:
 5. Clears triggered symbols from both watchlist.json and alert_history.json.
 6. Logs confirmed live breakouts to journal.json, adds them to Breakout_Journal,
    and removes them from Squeeze_Radar in the same Google Sheets sync.
+7. Refreshes live current_price & current_pct for active OPEN trades in journal.json
+   every 15 minutes for the live Cloudflare dashboard (without touching EOD SL/exit fields).
 """
 
 import os
 import sys
+import math
 import json
 import warnings
 import traceback
@@ -44,6 +47,7 @@ ENABLE_HOLIDAY_INTERCEPTOR = True  # True: exit silently on weekends & NSE/BSE h
 EXTRA_NSE_HOLIDAYS = set()         # Optional ad-hoc closures in "YYYY-MM-DD" format, e.g. {"2026-01-15"}
 
 ENABLE_JOURNAL_ENGINE = True       # True: log confirmed breakouts to journal.json + Google Sheets
+ENABLE_LIVE_JOURNAL_PRICES = True  # True: refresh current_price & current_pct of OPEN trades in journal.json every 15m
 STOCK_INITIAL_SL_PCT = 8.0         # Must match test.py
 SECTOR_INITIAL_SL_PCT = 4.0        # Must match test.py
 
@@ -412,6 +416,78 @@ def log_breakouts_to_journal(triggered_items, remaining_items):
     squeeze_rows = build_squeeze_radar_rows(remaining_items, history, updated_str)
     sync_journal_to_gsheet(journal, squeeze_radar=squeeze_rows)
 
+def update_open_journal_prices(tv=None, skip_tv_symbols=None):
+    """
+    Safely updates ONLY current_price and current_pct for active OPEN trades in journal.json.
+    Never modifies last_bar_date, days_held, sessions_tracked, active_stop, status, or exit fields
+    so test.py's official EOD Daily-Close stop-loss and trailing engine remains unaffected.
+    """
+    if not os.path.exists(JOURNAL_FILE):
+        return
+
+    journal = load_journal()
+    trades = journal.get("trades", [])
+    skip_set = set(skip_tv_symbols or [])
+    open_trades = [
+        t for t in trades
+        if t.get("status") == "OPEN" and t.get("tv_symbol") not in skip_set
+    ]
+    if not open_trades:
+        return
+
+    if tv is None and any(t.get("item_type") == "SECTOR" for t in open_trades):
+        try:
+            tv = TvDatafeed()
+        except Exception as e:
+            print(f"[-] Failed to initialize TradingView feed for open journal sectors: {e}")
+
+    changed = False
+    refreshed_count = 0
+
+    for trade in open_trades:
+        symbol = trade.get("symbol", "Unknown")
+        item_type = trade.get("item_type", "STOCK")
+        entry_price = float(trade.get("trigger_price") or trade.get("breakout_price") or 0)
+        if entry_price <= 0:
+            continue
+
+        live_price = None
+        try:
+            if item_type == "SECTOR":
+                live_price = get_live_sector_price(tv, trade.get("tv_symbol", ""))
+            else:
+                yf_sym = resolve_yf_symbol(symbol, trade.get("yf_symbol"), trade.get("tv_symbol"))
+                live_price = get_live_stock_price(yf_sym)
+        except Exception as e:
+            print(f"[-] Error fetching live price for open trade {symbol}: {e}")
+            continue
+
+        if live_price is None:
+            print(f"[-] Could not fetch live price for open trade {symbol}")
+            continue
+
+        new_price = round(live_price, 2)
+        new_pct = round(((new_price - entry_price) / entry_price) * 100.0, 2)
+        old_price = trade.get("current_price")
+        old_pct = trade.get("current_pct")
+
+        print(f"Refreshing OPEN {item_type} {symbol} -> LTP: {new_price:.2f} ({new_pct:+.2f}%)")
+
+        if new_price != old_price or new_pct != old_pct:
+            trade["current_price"] = new_price
+            trade["current_pct"] = new_pct
+            changed = True
+            refreshed_count += 1
+
+    if changed:
+        ist_now = datetime.now(tz=IST)
+        journal["meta"]["last_updated"] = ist_now.strftime("%Y-%m-%d")
+        journal["meta"]["live_price_updated_ist"] = ist_now.strftime("%Y-%m-%d %H:%M IST")
+        save_journal(journal)
+        print(f"[+] Updated live intraday price for {refreshed_count} active OPEN trade(s) in {JOURNAL_FILE}.")
+    else:
+        print("[*] Active OPEN trade prices unchanged. Skipping journal.json rewrite.")
+
 # ==============================================================================
 # PLAYWRIGHT VISUAL ENGINE (MATCHES test.py)
 # ==============================================================================
@@ -597,6 +673,30 @@ def send_alert(item, live_price, image_path=None):
 # ==============================================================================
 # LIVE PRICE CHECKER
 # ==============================================================================
+def resolve_yf_symbol(symbol, yf_symbol=None, tv_symbol=None):
+    if yf_symbol:
+        return yf_symbol
+    base = tv_symbol.split(":")[-1].strip() if (tv_symbol and ":" in tv_symbol) else str(symbol or "").strip()
+    return f"{base.replace('_', '-')}.NS"
+
+def get_live_stock_price(yf_symbol):
+    tk = yf.Ticker(yf_symbol)
+    try:
+        price = float(tk.fast_info["lastPrice"])
+        if math.isfinite(price) and price > 0:
+            return price
+    except Exception:
+        pass
+    try:
+        df = tk.history(period="1d", auto_adjust=False)
+        if df is not None and not df.empty:
+            price = float(df["Close"].iloc[-1])
+            if math.isfinite(price) and price > 0:
+                return price
+    except Exception:
+        pass
+    return None
+
 def get_live_sector_price(tv, tv_symbol):
     if not tv or ":" not in tv_symbol:
         return None
@@ -604,28 +704,26 @@ def get_live_sector_price(tv, tv_symbol):
         exchange, symbol = tv_symbol.split(":", 1)
         df = tv.get_hist(symbol=symbol, exchange=exchange, interval=Interval.in_daily, n_bars=2)
         if df is not None and not df.empty:
-            return float(df["close"].iloc[-1])
+            price = float(df["close"].iloc[-1])
+            if math.isfinite(price) and price > 0:
+                return price
     except Exception:
         pass
     return None
 
 def main():
+    watchlist = []
     if not os.path.exists(WATCHLIST_FILE):
-        print("No watchlist.json found. Exiting.")
-        return
-
-    try:
-        with open(WATCHLIST_FILE, "r") as f:
-            watchlist = json.load(f)
-    except Exception as e:
-        err_msg = traceback.format_exc()
-        print(f"Error reading watchlist: {e}")
-        send_error_to_discord(err_msg, context="Reading watchlist.json")
-        return
-
-    if not watchlist:
-        print("Watchlist is empty. Exiting.")
-        return
+        print("No watchlist.json found. Skipping watchlist check.")
+    else:
+        try:
+            with open(WATCHLIST_FILE, "r") as f:
+                loaded = json.load(f)
+                watchlist = loaded if isinstance(loaded, list) else []
+        except Exception as e:
+            err_msg = traceback.format_exc()
+            print(f"Error reading watchlist: {e}")
+            send_error_to_discord(err_msg, context="Reading watchlist.json")
 
     tv = None
     if any(item.get("item_type") == "SECTOR" for item in watchlist):
@@ -637,41 +735,38 @@ def main():
     triggered_items = []
     remaining_items = []
 
-    for item in watchlist:
-        symbol = item.get("symbol", "Unknown")
-        target = float(item.get("target", 0))
-        live_price = None
+    if watchlist:
+        for item in watchlist:
+            symbol = item.get("symbol", "Unknown")
+            target = float(item.get("target", 0))
+            live_price = None
 
-        try:
-            if item.get("item_type") == "SECTOR":
-                live_price = get_live_sector_price(tv, item.get("tv_symbol", ""))
-            else:
-                yf_symbol = item.get("yf_symbol") or f"{symbol}.NS"
-                tk = yf.Ticker(yf_symbol)
-                try:
-                    live_price = float(tk.fast_info["lastPrice"])
-                except Exception:
-                    df = tk.history(period="1d", auto_adjust=False)
-                    if not df.empty:
-                        live_price = float(df["Close"].iloc[-1])
-
-            if live_price is not None:
-                print(f"Checking {item.get('item_type', 'STOCK')} {symbol} -> LTP: {live_price:.2f} | Target: {target:.2f}")
-
-                if live_price >= target and target > 0:
-                    triggered_items.append((item, live_price))
+            try:
+                if item.get("item_type") == "SECTOR":
+                    live_price = get_live_sector_price(tv, item.get("tv_symbol", ""))
                 else:
-                    if target > 0:
-                        item["current_price"] = round(live_price, 2)
-                        item["distance_pct"] = round(max(0.0, ((target - live_price) / target) * 100.0), 2)
-                    remaining_items.append(item)
-            else:
-                print(f"[-] Could not fetch live price for {symbol}")
-                remaining_items.append(item)
+                    yf_symbol = resolve_yf_symbol(symbol, item.get("yf_symbol"), item.get("tv_symbol"))
+                    live_price = get_live_stock_price(yf_symbol)
 
-        except Exception as e:
-            print(f"Error checking {symbol}: {e}")
-            remaining_items.append(item)
+                if live_price is not None:
+                    print(f"Checking {item.get('item_type', 'STOCK')} {symbol} -> LTP: {live_price:.2f} | Target: {target:.2f}")
+
+                    if live_price >= target and target > 0:
+                        triggered_items.append((item, live_price))
+                    else:
+                        if target > 0:
+                            item["current_price"] = round(live_price, 2)
+                            item["distance_pct"] = round(max(0.0, ((target - live_price) / target) * 100.0), 2)
+                        remaining_items.append(item)
+                else:
+                    print(f"[-] Could not fetch live price for {symbol}")
+                    remaining_items.append(item)
+
+            except Exception as e:
+                print(f"Error checking {symbol}: {e}")
+                remaining_items.append(item)
+    else:
+        print("Watchlist is empty. Skipping breakout checks.")
 
     if triggered_items:
         print(f"\n[!] Initializing Visual Engine for {len(triggered_items)} live breakout(s)...")
@@ -714,8 +809,18 @@ def main():
 
         if ENABLE_JOURNAL_ENGINE:
             log_breakouts_to_journal(triggered_items, remaining_items)
-    else:
+    elif watchlist:
         print("[*] No breakouts triggered. Skipping watchlist.json rewrite.")
+
+    # Refresh live current_price & current_pct for active OPEN trades in journal.json
+    if ENABLE_JOURNAL_ENGINE and ENABLE_LIVE_JOURNAL_PRICES:
+        try:
+            newly_triggered_syms = [
+                item.get("tv_symbol") for item, _ in triggered_items if item.get("tv_symbol")
+            ]
+            update_open_journal_prices(tv=tv, skip_tv_symbols=newly_triggered_syms)
+        except Exception:
+            send_error_to_discord(traceback.format_exc(), context="Watchdog Live Open Journal Price Refresh")
 
 if __name__ == "__main__":
     try:
