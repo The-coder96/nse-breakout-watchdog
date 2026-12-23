@@ -407,7 +407,8 @@ def log_breakouts_to_journal(triggered_items, remaining_items):
         added += 1
 
     if added > 0:
-        journal["meta"]["last_updated"] = today_str
+        journal["meta"]["last_updated"] = updated_str
+        journal["meta"]["live_price_updated_ist"] = updated_str
         save_journal(journal)
         print(f"[+] Logged {added} confirmed live breakout(s) to {JOURNAL_FILE}.")
 
@@ -481,8 +482,9 @@ def update_open_journal_prices(tv=None, skip_tv_symbols=None):
 
     if changed:
         ist_now = datetime.now(tz=IST)
-        journal["meta"]["last_updated"] = ist_now.strftime("%Y-%m-%d")
-        journal["meta"]["live_price_updated_ist"] = ist_now.strftime("%Y-%m-%d %H:%M IST")
+        updated_str = ist_now.strftime("%Y-%m-%d %H:%M IST")
+        journal["meta"]["last_updated"] = updated_str
+        journal["meta"]["live_price_updated_ist"] = updated_str
         save_journal(journal)
         print(f"[+] Updated live intraday price for {refreshed_count} active OPEN trade(s) in {JOURNAL_FILE}.")
     else:
