@@ -1,8 +1,8 @@
 {
     "meta": {
-        "last_updated": "2026-12-23 14:16 IST",
+        "last_updated": "2026-12-23 14:30 IST",
         "last_scorecard_month": null,
-        "live_price_updated_ist": "2026-12-23 14:16 IST"
+        "live_price_updated_ist": "2026-12-23 14:30 IST"
     },
     "monthly_funnel": {
         "2026-11": {
@@ -51,8 +51,8 @@
             "net_income_cr": 1155.0,
             "ebitda_cr": 2249.0,
             "eps": 12.67,
-            "current_price": 379.8,
-            "current_pct": -3.06,
+            "current_price": 380.5,
+            "current_pct": -2.88,
             "ret_1w_pct": -1.86,
             "ret_1m_pct": null,
             "ret_3m_pct": null,
@@ -99,8 +99,8 @@
             "net_income_cr": 9588.11,
             "ebitda_cr": 9523.51,
             "eps": 143.37,
-            "current_price": 5721.0,
-            "current_pct": 0.69,
+            "current_price": 5719.0,
+            "current_pct": 0.65,
             "ret_1w_pct": -4.51,
             "ret_1m_pct": null,
             "ret_3m_pct": null,
