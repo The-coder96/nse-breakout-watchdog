@@ -1,6 +1,6 @@
 {
     "meta": {
-        "last_updated": "2026-12-24 15:45 IST",
+        "last_updated": "2026-12-24",
         "last_scorecard_month": null,
         "live_price_updated_ist": "2026-12-24 15:45 IST"
     },
@@ -58,11 +58,11 @@
             "ret_3m_pct": null,
             "ret_6m_pct": null,
             "peak_price": 410.85,
-            "trough_price": 375.25,
+            "trough_price": 374.05,
             "mfe_pct": 4.86,
             "mfe_date": "2026-12-14",
-            "mae_pct": -4.22,
-            "mae_date": "2026-12-07",
+            "mae_pct": -4.53,
+            "mae_date": "2026-12-24",
             "post_exit_high_price": 410.85,
             "true_6m_peak_pct": 4.86,
             "true_6m_peak_date": "2026-12-14",
@@ -77,9 +77,9 @@
             "exit_reason": null,
             "realized_pct": null,
             "r_multiple": null,
-            "days_held": 17,
-            "sessions_tracked": 17,
-            "last_bar_date": "2026-12-23",
+            "days_held": 18,
+            "sessions_tracked": 18,
+            "last_bar_date": "2026-12-24",
             "tracking_complete": false,
             "tv_link": "https://www.tradingview.com/chart/?symbol=NSE%3AANGELONE&interval=1W"
         },
@@ -125,9 +125,9 @@
             "exit_reason": null,
             "realized_pct": null,
             "r_multiple": null,
-            "days_held": 9,
-            "sessions_tracked": 9,
-            "last_bar_date": "2026-12-23",
+            "days_held": 10,
+            "sessions_tracked": 10,
+            "last_bar_date": "2026-12-24",
             "tracking_complete": false,
             "tv_link": "https://www.tradingview.com/chart/?symbol=NSE%3AHAL&interval=1W"
         }
