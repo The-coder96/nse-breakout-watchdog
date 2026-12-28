@@ -4,10 +4,10 @@
         "tv_symbol": "NSE:INDGN",
         "yf_symbol": "INDGN.NS",
         "target": 736.3,
-        "current_price": 706.15,
-        "distance_pct": 4.09,
+        "current_price": 711.05,
+        "distance_pct": 3.43,
         "lh_date": "01-Oct-2024",
-        "age_years": 2.23,
+        "age_years": 2.24,
         "item_type": "STOCK",
         "sector": "Services",
         "total_revenue": 41309000000.0,
@@ -20,10 +20,10 @@
         "tv_symbol": "BSE:SENSEX",
         "yf_symbol": null,
         "target": 86159.02,
-        "current_price": 82179.2,
-        "distance_pct": 4.62,
+        "current_price": 82519.08,
+        "distance_pct": 4.22,
         "lh_date": "01-Dec-2025",
-        "age_years": 1.06,
+        "age_years": 1.07,
         "item_type": "SECTOR"
     },
     {
@@ -31,10 +31,10 @@
         "tv_symbol": "NSE:CNX500",
         "yf_symbol": null,
         "target": 24573.4,
-        "current_price": 23664.05,
-        "distance_pct": 3.7,
+        "current_price": 23737.3,
+        "distance_pct": 3.4,
         "lh_date": "27-Sep-2024",
-        "age_years": 2.24,
+        "age_years": 2.25,
         "item_type": "SECTOR"
     }
 ]
