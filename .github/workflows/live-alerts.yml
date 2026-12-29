@@ -31,6 +31,11 @@ jobs:
         run: |
           playwright install --with-deps chromium
 
+      - name: Sync Latest Main Before Run
+        run: |
+          git fetch origin main
+          git reset --hard origin/main
+
       - name: Run Watchdog
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
@@ -42,31 +47,71 @@ jobs:
         run: python watchdog.py
 
       - name: Commit Watchlist, History & Journal Updates
+        env:
+          DISCORD_BUG_WEBHOOK: ${{ secrets.DISCORD_BUG_WEBHOOK }}
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
+
           if [ -f watchlist.json ]; then git add watchlist.json; fi
           if [ -f alert_history.json ]; then git add alert_history.json; fi
           if [ -f journal.json ]; then git add journal.json; fi
+
           if git diff --staged --quiet; then
             echo "No changes to watchlist, alert history, or journal. Skipping commit and push."
-          else
-            git commit -m "Watchdog: Update watchlist, alert history, and journal after checks"
-            for attempt in 1 2 3 4 5; do
-              echo "Push attempt $attempt/5..."
-              if git pull --rebase origin main && git push origin main; then
-                echo "✅ Push succeeded on attempt $attempt."
-                exit 0
-              fi
-              git rebase --abort 2>/dev/null || true
-              if [ "$attempt" -lt 5 ]; then
-                echo "⚠️ Push failed (transient GitHub error). Retrying in $((attempt * 5))s..."
-                sleep $((attempt * 5))
-              fi
-            done
-            echo "❌ Push failed after 5 attempts."
-            exit 1
+            exit 0
           fi
+
+          ONLY_JOURNAL_CHANGED=false
+          STAGED_FILES=$(git diff --staged --name-only | tr '\n' ' ' | xargs)
+          if [ "$STAGED_FILES" = "journal.json" ]; then
+            ONLY_JOURNAL_CHANGED=true
+          fi
+
+          git commit -m "Watchdog: Update watchlist, alert history, and journal after checks"
+
+          for attempt in 1 2 3 4 5; do
+            echo "Push attempt $attempt/5..."
+            if git pull --rebase origin main && git push origin main; then
+              echo "✅ Push succeeded on attempt $attempt."
+              exit 0
+            fi
+
+            if [ -d .git/rebase-merge ] || [ -d .git/rebase-apply ]; then
+              echo "⚠️ Merge conflict detected on attempt $attempt. Recovering cleanly..."
+              git rebase --abort 2>/dev/null || true
+              if [ "$ONLY_JOURNAL_CHANGED" = "true" ]; then
+                git fetch origin main
+                git reset --hard origin/main
+                python -c "import watchdog; watchdog.update_open_journal_prices()"
+                git add journal.json
+                if git diff --staged --quiet; then
+                  echo "✅ Latest origin/main already has current prices. Skipping push."
+                  exit 0
+                fi
+                git commit -m "Watchdog: Refresh live open trade prices after sync"
+                if git push origin main; then
+                  echo "✅ Recovered from conflict and pushed cleanly."
+                  exit 0
+                fi
+              else
+                if git pull --rebase -X theirs origin main && git push origin main; then
+                  echo "✅ Resolved breakout conflict and pushed cleanly."
+                  exit 0
+                fi
+                git rebase --abort 2>/dev/null || true
+              fi
+            else
+              git rebase --abort 2>/dev/null || true
+            fi
+
+            if [ "$attempt" -lt 5 ]; then
+              echo "⚠️ Push failed (transient error). Retrying in $((attempt * 5))s..."
+              sleep $((attempt * 5))
+            fi
+          done
+          echo "❌ Push failed after 5 attempts."
+          exit 1
 
       - name: Notify Discord on Workflow Failure
         if: failure()
