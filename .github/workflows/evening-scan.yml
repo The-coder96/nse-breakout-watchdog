@@ -44,6 +44,11 @@ jobs:
         run: |
           playwright install --with-deps chromium
 
+      - name: Sync Latest Main Before Run
+        run: |
+          git fetch origin main
+          git reset --hard origin/main
+
       - name: Run Evening Scanner
         env:
           DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
@@ -59,28 +64,44 @@ jobs:
         run: |
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
+
           if [ -f watchlist.json ]; then git add watchlist.json; fi
           if [ -f alert_history.json ]; then git add alert_history.json; fi
           if [ -f journal.json ]; then git add journal.json; fi
+
           if git diff --staged --quiet; then
             echo "No changes to watchlist, alert history, or journal. Skipping commit and push."
-          else
-            git commit -m "Evening Scan: Update watchlist, alert history, and journal"
-            for attempt in 1 2 3 4 5; do
-              echo "Push attempt $attempt/5..."
-              if git pull --rebase origin main && git push origin main; then
-                echo "✅ Push succeeded on attempt $attempt."
+            exit 0
+          fi
+
+          git commit -m "Evening Scan: Update watchlist, alert history, and journal"
+
+          for attempt in 1 2 3 4 5; do
+            echo "Push attempt $attempt/5..."
+            if git pull --rebase origin main && git push origin main; then
+              echo "✅ Push succeeded on attempt $attempt."
+              exit 0
+            fi
+
+            if [ -d .git/rebase-merge ] || [ -d .git/rebase-apply ]; then
+              echo "⚠️ Merge conflict detected on attempt $attempt. Keeping Evening Scan EOD state..."
+              git rebase --abort 2>/dev/null || true
+              if git pull --rebase -X theirs origin main && git push origin main; then
+                echo "✅ Resolved EOD conflict and pushed cleanly."
                 exit 0
               fi
               git rebase --abort 2>/dev/null || true
-              if [ "$attempt" -lt 5 ]; then
-                echo "⚠️ Push failed (transient GitHub error). Retrying in $((attempt * 5))s..."
-                sleep $((attempt * 5))
-              fi
-            done
-            echo "❌ Push failed after 5 attempts."
-            exit 1
-          fi
+            else
+              git rebase --abort 2>/dev/null || true
+            fi
+
+            if [ "$attempt" -lt 5 ]; then
+              echo "⚠️ Push failed (transient error). Retrying in $((attempt * 5))s..."
+              sleep $((attempt * 5))
+            fi
+          done
+          echo "❌ Push failed after 5 attempts."
+          exit 1
 
       - name: Notify Discord on Workflow Failure
         if: failure()
