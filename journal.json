@@ -1,6 +1,6 @@
 {
     "meta": {
-        "last_updated": "2027-01-01 15:45 IST",
+        "last_updated": "2027-01-01",
         "last_scorecard_month": "2026-12",
         "live_price_updated_ist": "2027-01-01 15:45 IST"
     },
@@ -31,6 +31,17 @@
             "stock_breakouts": [
                 "NSE:HAL"
             ],
+            "sector_breakouts": []
+        },
+        "2027-01": {
+            "stock_squeezes": [
+                "NSE:INDGN"
+            ],
+            "sector_squeezes": [
+                "BSE:SENSEX",
+                "NSE:CNX500"
+            ],
+            "stock_breakouts": [],
             "sector_breakouts": []
         }
     },
@@ -77,9 +88,9 @@
             "exit_reason": null,
             "realized_pct": null,
             "r_multiple": null,
-            "days_held": 22,
-            "sessions_tracked": 22,
-            "last_bar_date": "2026-12-31",
+            "days_held": 23,
+            "sessions_tracked": 23,
+            "last_bar_date": "2027-01-01",
             "tracking_complete": false,
             "tv_link": "https://www.tradingview.com/chart/?symbol=NSE%3AANGELONE&interval=1W"
         },
@@ -125,9 +136,9 @@
             "exit_reason": null,
             "realized_pct": null,
             "r_multiple": null,
-            "days_held": 14,
-            "sessions_tracked": 14,
-            "last_bar_date": "2026-12-31",
+            "days_held": 15,
+            "sessions_tracked": 15,
+            "last_bar_date": "2027-01-01",
             "tracking_complete": false,
             "tv_link": "https://www.tradingview.com/chart/?symbol=NSE%3AHAL&interval=1W"
         }
